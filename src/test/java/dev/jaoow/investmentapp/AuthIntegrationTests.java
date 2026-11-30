@@ -61,6 +61,46 @@ class AuthIntegrationTests {
                 .andExpect(jsonPath("$.refreshToken").isNotEmpty());
     }
 
+    @Test
+    void rejectsRegistrationWithShortPassword() throws Exception {
+        mockMvc.perform(post("/auth/register")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(
+                                new Credentials("Investidor", "short-" + UUID.randomUUID() + "@example.com", "1234567"))))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"));
+    }
+
+    @Test
+    void rejectsRefreshWithoutToken() throws Exception {
+        mockMvc.perform(post("/auth/refresh")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"refreshToken\":\"\"}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"));
+    }
+
+    @Test
+    void forbidsRoleAssignmentForRegularUsers() throws Exception {
+        String email = "role-" + UUID.randomUUID() + "@example.com";
+        mockMvc.perform(post("/auth/register")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(new Credentials("Investidor", email, "password123"))))
+                .andExpect(status().isOk());
+        MvcResult login = mockMvc.perform(post("/auth/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(new Credentials(null, email, "password123"))))
+                .andExpect(status().isOk())
+                .andReturn();
+        String token = objectMapper.readTree(login.getResponse().getContentAsString()).get("token").asText();
+
+        mockMvc.perform(post("/auth/assign-role")
+                        .header("Authorization", "Bearer " + token)
+                        .param("email", email)
+                        .param("role", "ROLE_ADMIN"))
+                .andExpect(status().isForbidden());
+    }
+
     private record Credentials(String name, String email, String password) {
     }
 }

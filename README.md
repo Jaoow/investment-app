@@ -66,9 +66,13 @@ wsl.exe --cd "$PWD" --exec docker compose -f compose.local.yml stop postgres
 
 ### Alternative: existing PostgreSQL and explicit environment variables
 
-Start PostgreSQL for local development:
+Start PostgreSQL for local development. `docker-compose.yml` has no default secrets:
+`POSTGRES_PASSWORD` and `JWT_SECRET_KEY` must be set, otherwise Compose stops with an
+explicit error (this also applies to `docker compose config`):
 
 ```powershell
+$env:POSTGRES_PASSWORD = "<local database password>"
+$env:JWT_SECRET_KEY = [Convert]::ToBase64String((1..48 | ForEach-Object { Get-Random -Maximum 256 }))
 docker compose up -d postgres
 ```
 
@@ -77,13 +81,16 @@ Set the required environment variables before starting the app:
 ```powershell
 $env:JDBC_DATABASE_URL = "jdbc:postgresql://localhost:5432/investmentdb"
 $env:JDBC_DATABASE_USERNAME = "investmentuser"
-$env:JDBC_DATABASE_PASSWORD = "investmentpass"
+$env:JDBC_DATABASE_PASSWORD = $env:POSTGRES_PASSWORD
 $env:BRAPI_API_TOKEN = "<brapi API token>"
-$env:JWT_SECRET_KEY = "<base64-encoded random key of at least 32 bytes>"
 .\mvnw.cmd spring-boot:run
 ```
 
 The compose credentials are for local development only. Do not reuse them in a shared or production environment, and do not commit tokens or JWT keys.
+
+Authentication requests are validated: registration requires a name (3–100 characters),
+a valid e-mail and a password of 8–128 characters. Login only enforces the upper bound,
+so accounts created under the previous 6-character rule keep working.
 
 Flyway owns the PostgreSQL schema (`src/main/resources/db/migration`). V1 creates the initial schema for an empty database; V2 adds per-portfolio price ceilings; V3 adds portfolio shares. Hibernate validates the schema at startup. **Do not point this initial migration history at an existing database with tables/data without first reviewing and baselining that database.**
 

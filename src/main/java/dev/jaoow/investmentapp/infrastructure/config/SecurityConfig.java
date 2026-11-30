@@ -5,6 +5,7 @@ import dev.jaoow.investmentapp.infrastructure.security.JwtAuthEntryPoint;
 import dev.jaoow.investmentapp.infrastructure.security.JwtRequestFilter;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.http.HttpMethod;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.ProviderManager;
 import org.springframework.security.authentication.dao.DaoAuthenticationProvider;
@@ -35,6 +36,7 @@ public class SecurityConfig {
                 .cors(Customizer.withDefaults())
                 .authorizeHttpRequests(auth ->
                         auth.requestMatchers("/auth/login", "/auth/register", "/auth/refresh").permitAll()
+                                .requestMatchers(HttpMethod.POST, "/auth/assign-role").hasRole("ADMIN")
                                 .requestMatchers(PUBLIC_ENDPOINTS).permitAll()
                                 .requestMatchers("/public/portfolio-shares/**").permitAll()
                                 .anyRequest().authenticated())

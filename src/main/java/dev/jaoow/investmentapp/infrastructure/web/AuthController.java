@@ -1,16 +1,16 @@
 package dev.jaoow.investmentapp.infrastructure.web;
 
+import dev.jaoow.investmentapp.application.dto.request.RefreshTokenRequest;
 import dev.jaoow.investmentapp.application.dto.request.UserLoginRequest;
 import dev.jaoow.investmentapp.application.dto.request.UserRegisterRequest;
 import dev.jaoow.investmentapp.application.dto.response.UserLoginResponse;
 import dev.jaoow.investmentapp.application.dto.response.UserResponse;
 import dev.jaoow.investmentapp.application.service.user.AuthService;
 import dev.jaoow.investmentapp.application.service.user.UserService;
-import org.springframework.security.core.userdetails.UserDetails;
+import jakarta.validation.Valid;
 import org.springframework.web.bind.annotation.*;
 
 import java.security.Principal;
-import java.util.Map;
 
 @RestController
 @RequestMapping("/auth")
@@ -25,13 +25,13 @@ public class AuthController {
     }
 
     @PostMapping("/login")
-    public UserLoginResponse login(@RequestBody UserLoginRequest userLoginRequest) {
+    public UserLoginResponse login(@Valid @RequestBody UserLoginRequest userLoginRequest) {
         return authService.login(userLoginRequest);
     }
 
     @PostMapping("/refresh")
-    public UserLoginResponse refresh(@RequestBody Map<String, String> request) {
-        return authService.refresh(request.get("refreshToken"));
+    public UserLoginResponse refresh(@Valid @RequestBody RefreshTokenRequest request) {
+        return authService.refresh(request.refreshToken());
     }
 
     @GetMapping("/me")
@@ -40,7 +40,7 @@ public class AuthController {
     }
 
     @PostMapping("/register")
-    public UserResponse register(@RequestBody UserRegisterRequest userRegisterRequest) {
+    public UserResponse register(@Valid @RequestBody UserRegisterRequest userRegisterRequest) {
         return userService.register(userRegisterRequest);
     }
 
