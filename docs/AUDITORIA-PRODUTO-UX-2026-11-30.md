@@ -1784,7 +1784,7 @@ DEFINIÇÃO DE PRONTO DE UM ITEM
 |---|---|
 | 0 | [x] MT-03 (passo 1) · [x] QW-03 · [x] QW-04 · [x] QW-09 · [x] QW-10 · [x] QW-13 · [x] QW-07 |
 | 1 | [x] QW-01 · [x] QW-05 · [x] QW-02 · [x] QW-08 · [x] MT-01 |
-| 2 | [ ] MT-02 · [ ] QW-06 · [ ] QW-11 · [ ] QW-12 · [ ] QW-14 · [ ] MT-08 |
+| 2 | [x] MT-02 · [ ] QW-06 · [ ] QW-11 · [ ] QW-12 · [ ] QW-14 · [ ] MT-08 |
 | 3 | [ ] MT-04 · [ ] MT-05 · [ ] MT-07 · [ ] MT-06 · [ ] MT-12 · [ ] MT-03 (restante) |
 | 4 | [ ] MT-09 · [ ] MT-10 · [ ] MT-11 |
 | 5 | [ ] ST-01 · [ ] ST-02 · [ ] ST-04 · [ ] ST-03 · [ ] ST-05 · [ ] ST-06 · [ ] ST-07 (issue) |
@@ -1836,15 +1836,12 @@ DEFINIÇÃO DE PRONTO DE UM ITEM
   - As capturas de referência são específicas da plataforma (`*-win32.png`); em CI Linux será preciso gerar outras.
   - Novas regras de CSS precisam respeitar a posição na cascata.
 
-#### Onda 2 — em pausa (MT-02 parcial)
-- **MT-02 parte 1, concluída e commitada:**
-  - `src/shared/ui/` reúne `Button`, `Input`, `EmptyState` e `OverflowMenu` (movidos) e os novos `Dialog` (`<dialog>` + `showModal`, foco devolvido ao fechar), `ConfirmDialog` (com `requireText`), `Tabs`/`TabPanel` (WAI-ARIA), `Toast`/`ToastProvider` (+ `toastContext.ts`) e `SaveStatus`.
-  - Há testes para eles e polyfill de `<dialog>` em `src/test/setup.ts`.
-  - Validação: lint, `lint:css`, typecheck, 129 testes, build e 44 E2E verdes.
-- **Pendente no MT-02:**
-  - Primitivos ainda não criados: `DataTable`, `MoneyInput`, `AssetAvatar`, `StatusBadge`, `Skeleton`, `ErrorState`, `Tooltip` e o barrel `index.ts`. `EmptyState` também ainda não ganhou `action`.
-  - Montar o `ToastProvider` no `AppProviders`.
-  - Migrar os 3 diálogos para `Dialog` e os 6 avatares para `AssetAvatar`.
-  - Reduzir os estilos inline para ≤ 10.
-- **Desvio:** `EmptyState` mantém a prop `detail` (em vez de `description`) para não alterar cerca de 15 usos.
-- **Próximos:** concluir o MT-02, depois QW-06, QW-11, QW-12, QW-14 e MT-08.
+#### Onda 2 — MT-02 concluído
+- **Implementação:** `src/shared/ui/` agora reúne os primitivos compartilhados e o barrel `index.ts`; `ToastProvider` foi montado em `AppProviders`, com feedback de sucesso nas mutações de carteira/conta internacional e metas internacionais.
+- **UX e acessibilidade:** os três diálogos solicitados usam `<dialog>`/`showModal`; os avatares migrados usam fallback por ticker; estados vazios têm ação contextual; falhas de seção migradas usam `ErrorState` com retry; há cobertura de foco devolvido, Escape, ARIA, teclado, retry e anúncios de toast.
+- **Critérios:** `rg "style=\{\{" src` encontra 10 ocorrências, todas valores de apresentação dinâmicos; não há `role="dialog"` manual.
+- **Documentação:** arquitetura e wireframes atualizados em `docs/FRONTEND-ARCHITECTURE.md` e `docs/FRONTEND-UX-WIREFRAMES.md`.
+- **Validação FE:** `npm run lint`, `npm run lint:css`, `npm run typecheck`, `npm test` (25 arquivos/137 testes), `npm run build` e `npm run test:e2e` (44 testes) passaram.
+- **Capturas:** atualizadas as baselines desktop/mobile de Ativo e a baseline mobile de Rebalanceamento após a migração visual dos avatares.
+- **Desvios:** `EmptyState` mantém a prop `detail` (em vez de `description`) para preservar os usos existentes; `npm run format:check` ainda aponta 14 arquivos e a formatação global fica para o restante de MT-03, evitando misturar a etapa de formatação neste commit.
+- **Próximo:** QW-06, depois QW-11, QW-12, QW-14 e MT-08.
