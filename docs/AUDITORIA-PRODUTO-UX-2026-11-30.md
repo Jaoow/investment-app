@@ -1783,7 +1783,7 @@ DEFINIÇÃO DE PRONTO DE UM ITEM
 | Onda | Itens |
 |---|---|
 | 0 | [x] MT-03 (passo 1) · [x] QW-03 · [x] QW-04 · [x] QW-09 · [x] QW-10 · [x] QW-13 · [x] QW-07 |
-| 1 | [ ] QW-01 · [ ] QW-05 · [ ] QW-02 · [ ] QW-08 · [ ] MT-01 |
+| 1 | [x] QW-01 · [x] QW-05 · [ ] QW-02 · [ ] QW-08 · [ ] MT-01 |
 | 2 | [ ] MT-02 · [ ] QW-06 · [ ] QW-11 · [ ] QW-12 · [ ] QW-14 · [ ] MT-08 |
 | 3 | [ ] MT-04 · [ ] MT-05 · [ ] MT-07 · [ ] MT-06 · [ ] MT-12 · [ ] MT-03 (restante) |
 | 4 | [ ] MT-09 · [ ] MT-10 · [ ] MT-11 |
@@ -1808,3 +1808,11 @@ DEFINIÇÃO DE PRONTO DE UM ITEM
 - **Riscos observados:**
   - O `docker-compose.yml` agora exige `POSTGRES_PASSWORD` e `JWT_SECRET_KEY`.
   - O cadastro exige 8 caracteres; o login continua aceitando senhas antigas.
+
+#### Onda 1 — em pausa (2 de 5 itens)
+- **Concluídos:**
+  - **QW-01:** `shared/lib/format.ts` com `Intl` pt-BR; regra ESLint contra `toFixed`/`toLocale*String`.
+  - **QW-05:** tokens em `src/styles/tokens.css`; nenhuma fonte abaixo de 12px; cinzas abaixo de 4,5:1 trocados por `--color-text-muted`; `tabular-nums`; alvos mínimos.
+- **Validação:** FE com lint, typecheck, 114 testes, build e 18 E2E verdes; sem overflow horizontal em 385, 760 e 1280px nas rotas Visão geral, Carteira, Metas e Simulador.
+- **Desvios:** na barra mobile, o rótulo curto de Movimentações virou "Movimentos", porque "Movimentações" truncava em 385px; o nome acessível continua completo.
+- **Próximo item:** QW-02, ainda não iniciado. Depois QW-08 e MT-01.
