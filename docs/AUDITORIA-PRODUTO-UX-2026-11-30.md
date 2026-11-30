@@ -1783,7 +1783,7 @@ DEFINIÇÃO DE PRONTO DE UM ITEM
 | Onda | Itens |
 |---|---|
 | 0 | [x] MT-03 (passo 1) · [x] QW-03 · [x] QW-04 · [x] QW-09 · [x] QW-10 · [x] QW-13 · [x] QW-07 |
-| 1 | [x] QW-01 · [x] QW-05 · [ ] QW-02 · [ ] QW-08 · [ ] MT-01 |
+| 1 | [x] QW-01 · [x] QW-05 · [x] QW-02 · [x] QW-08 · [x] MT-01 |
 | 2 | [ ] MT-02 · [ ] QW-06 · [ ] QW-11 · [ ] QW-12 · [ ] QW-14 · [ ] MT-08 |
 | 3 | [ ] MT-04 · [ ] MT-05 · [ ] MT-07 · [ ] MT-06 · [ ] MT-12 · [ ] MT-03 (restante) |
 | 4 | [ ] MT-09 · [ ] MT-10 · [ ] MT-11 |
@@ -1816,3 +1816,22 @@ DEFINIÇÃO DE PRONTO DE UM ITEM
 - **Validação:** FE com lint, typecheck, 114 testes, build e 18 E2E verdes; sem overflow horizontal em 385, 760 e 1280px nas rotas Visão geral, Carteira, Metas e Simulador.
 - **Desvios:** na barra mobile, o rótulo curto de Movimentações virou "Movimentos", porque "Movimentações" truncava em 385px; o nome acessível continua completo.
 - **Próximo item:** QW-02, ainda não iniciado. Depois QW-08 e MT-01.
+
+#### Onda 1 — concluída
+- **Itens:** QW-01, QW-05, QW-02, QW-08 e MT-01.
+- **Validação:** FE com lint, `lint:css` (Stylelint), typecheck, 126 testes unitários, build e 44 E2E verdes (18 funcionais + 26 de regressão visual).
+- **Desvios da especificação:**
+  - QW-02:
+    - As definições do glossário usam `<abbr title>` como solução provisória até o Tooltip do MT-02.
+    - O card de Concentração só existe no modo API, então no mock o card de Alinhamento ocupa a linha.
+  - QW-08: o `<figure role="img">` deixa o conteúdo interno apresentacional, por isso não há tabela `sr-only`; o `aria-label` lista todas as participações, sem valores absolutos.
+  - MT-01:
+    - O `App.css` foi dividido em **blocos contíguos**, não por prefixo, para preservar a cascata exatamente.
+    - As cores usam duas camadas: paleta primitiva de 58 tokens e tokens semânticos. 95 literais foram aproximados ao primitivo mais próximo, dentro da tolerância visual de 1%.
+    - `no-descending-specificity` ficou desligada, porque o CSS legado depende da ordem.
+    - As duas únicas exceções a `!important` estão documentadas: *reduced motion* e os utilitários `.positive`/`.negative`.
+    - A regressão visual (prevista no MT-08) foi antecipada para proteger a refatoração.
+    - As cores das classes continuam em `CLASS_META` (TS), porque os atributos SVG do Recharts não resolvem `var()`.
+- **Riscos:**
+  - As capturas de referência são específicas da plataforma (`*-win32.png`); em CI Linux será preciso gerar outras.
+  - Novas regras de CSS precisam respeitar a posição na cascata.
