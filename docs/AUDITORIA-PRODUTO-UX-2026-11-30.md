@@ -1782,9 +1782,29 @@ DEFINIÇÃO DE PRONTO DE UM ITEM
 
 | Onda | Itens |
 |---|---|
-| 0 | [ ] MT-03 (passo 1) · [ ] QW-03 · [ ] QW-04 · [ ] QW-09 · [ ] QW-10 · [ ] QW-13 · [ ] QW-07 |
+| 0 | [x] MT-03 (passo 1) · [x] QW-03 · [x] QW-04 · [x] QW-09 · [x] QW-10 · [x] QW-13 · [x] QW-07 |
 | 1 | [ ] QW-01 · [ ] QW-05 · [ ] QW-02 · [ ] QW-08 · [ ] MT-01 |
 | 2 | [ ] MT-02 · [ ] QW-06 · [ ] QW-11 · [ ] QW-12 · [ ] QW-14 · [ ] MT-08 |
 | 3 | [ ] MT-04 · [ ] MT-05 · [ ] MT-07 · [ ] MT-06 · [ ] MT-12 · [ ] MT-03 (restante) |
 | 4 | [ ] MT-09 · [ ] MT-10 · [ ] MT-11 |
 | 5 | [ ] ST-01 · [ ] ST-02 · [ ] ST-04 · [ ] ST-03 · [ ] ST-05 · [ ] ST-06 · [ ] ST-07 (issue) |
+
+### Registro de execução
+
+#### Onda 0 — concluída (branch `feat/evolucao-investize` nos 3 repositórios)
+- **Itens:** MT-03 passo 1 (Prettier; commit de estilo isolado em `.git-blame-ignore-revs`), QW-03, QW-04, QW-09, QW-10, QW-13, QW-07.
+- **Validação:** FE com lint, typecheck, 108 testes unitários, build e 18 E2E verdes; BE com 121 testes verdes.
+- **Desvios da especificação:**
+  - Não existe CI no FE, então `format:check` ficou apenas como script.
+  - Havia 2 E2E quebrados antes da onda: o simulador iniciava com valor 0. Foram corrigidos em um commit `test(e2e)` separado.
+  - QW-03:
+    - Valores digitados pelo usuário em formulários continuam visíveis; só a posição existente é mascarada.
+    - O Markdown com `hidden` vira "Copiar sem valores", sem diálogo.
+  - QW-04: os textos do backend já eram neutros, então a mudança ficou só no FE.
+  - QW-09:
+    - A CSP libera Google Fonts.
+    - Sem Docker na máquina; a CSP foi validada servindo o `dist` com os mesmos cabeçalhos no Chromium, com 0 violações.
+  - QW-07: Concentração e Mapa de calor trocaram o breadcrumb pela sub-navegação, e o "Sair" no mobile foi para o menu do avatar.
+- **Riscos observados:**
+  - O `docker-compose.yml` agora exige `POSTGRES_PASSWORD` e `JWT_SECRET_KEY`.
+  - O cadastro exige 8 caracteres; o login continua aceitando senhas antigas.
