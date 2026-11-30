@@ -1784,7 +1784,7 @@ DEFINIÇÃO DE PRONTO DE UM ITEM
 |---|---|
 | 0 | [x] MT-03 (passo 1) · [x] QW-03 · [x] QW-04 · [x] QW-09 · [x] QW-10 · [x] QW-13 · [x] QW-07 |
 | 1 | [x] QW-01 · [x] QW-05 · [x] QW-02 · [x] QW-08 · [x] MT-01 |
-| 2 | [x] MT-02 · [ ] QW-06 · [ ] QW-11 · [ ] QW-12 · [ ] QW-14 · [ ] MT-08 |
+| 2 | [x] MT-02 · [x] QW-06 · [ ] QW-11 · [ ] QW-12 · [ ] QW-14 · [ ] MT-08 |
 | 3 | [ ] MT-04 · [ ] MT-05 · [ ] MT-07 · [ ] MT-06 · [ ] MT-12 · [ ] MT-03 (restante) |
 | 4 | [ ] MT-09 · [ ] MT-10 · [ ] MT-11 |
 | 5 | [ ] ST-01 · [ ] ST-02 · [ ] ST-04 · [ ] ST-03 · [ ] ST-05 · [ ] ST-06 · [ ] ST-07 (issue) |
@@ -1845,3 +1845,11 @@ DEFINIÇÃO DE PRONTO DE UM ITEM
 - **Capturas:** atualizadas as baselines desktop/mobile de Ativo e a baseline mobile de Rebalanceamento após a migração visual dos avatares.
 - **Desvios:** `EmptyState` mantém a prop `detail` (em vez de `description`) para preservar os usos existentes; `npm run format:check` ainda aponta 14 arquivos e a formatação global fica para o restante de MT-03, evitando misturar a etapa de formatação neste commit.
 - **Próximo:** QW-06, depois QW-11, QW-12, QW-14 e MT-08.
+
+#### QW-06 — concluído
+- **Implementação:** exclusão de carteira e movimentação agora exige confirmação por diálogo; carteira requer digitação exata do nome persistido, exclusão da última carteira abre diretamente a criação com aviso; falha ao copiar Markdown aparece inline com `role="status"`.
+- **Acessibilidade e privacidade:** confirmação usa `<dialog>` nativo, foco inicial explícito e devolução de foco; quantidade na descrição da movimentação respeita `hideValues`.
+- **Documentação FE:** arquitetura e wireframes atualizados.
+- **Validação FE:** `npm run lint`, `npm run lint:css`, `npm run typecheck`, `npm test` (27 arquivos/139 testes), `npm run build` e `npm run test:e2e` (44 testes) passaram; `rg "window\.confirm|[^.]alert\(" src` não encontrou ocorrências.
+- **Desvios:** `ConfirmDialog` foi reutilizado de `src/shared/ui/` (criado em MT-02), não recriado no caminho antigo `src/shared/components/`; o foco inicial é aplicado via `data-dialog-autofocus` porque o polyfill do jsdom não reproduz o foco nativo.
+- **Próximo:** QW-11, respeitando a ordem da Onda 2.
