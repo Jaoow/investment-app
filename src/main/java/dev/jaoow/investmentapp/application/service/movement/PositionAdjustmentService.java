@@ -38,6 +38,7 @@ public class PositionAdjustmentService {
     @PreAuthorize("hasRole('USER') and @portfolioSecurity.isOwner(#portfolioId, authentication)")
     public PositionResponse get(Long portfolioId, String ticker) {
         var portfolio = ledger.lock(portfolioId);
+        ledger.requireLegacyMarket(portfolio);
         String symbol = TickerSymbol.normalize(ticker);
         var position = position(symbol, ledger.history(portfolioId));
         return new PositionResponse(symbol, position.getTotalQuantity(), position.getInvestedAmount(),
@@ -48,6 +49,7 @@ public class PositionAdjustmentService {
     @PreAuthorize("hasRole('USER') and @portfolioSecurity.isOwner(#portfolioId, authentication)")
     public PositionResponse adjust(Long portfolioId, String ticker, PositionAdjustmentRequest request, Principal principal) {
         var portfolio = ledger.lock(portfolioId);
+        ledger.requireLegacyMarket(portfolio);
         String symbol = TickerSymbol.normalize(ticker);
         var previousRequest = movements.findByPortfolioIdAndAdjustmentRequestId(portfolioId, request.requestId());
         if (previousRequest.isPresent()) {

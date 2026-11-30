@@ -87,6 +87,54 @@ The compose credentials are for local development only. Do not reuse them in a s
 
 Flyway owns the PostgreSQL schema (`src/main/resources/db/migration`). V1 creates the initial schema for an empty database; V2 adds per-portfolio price ceilings; V3 adds portfolio shares. Hibernate validates the schema at startup. **Do not point this initial migration history at an existing database with tables/data without first reviewing and baselining that database.**
 
+V12 introduces a market catalog and assigns existing portfolios to Brazil (BRL).
+V13 links market portfolios to the Brazilian root; V14 stores foreign asset names
+per portfolio without changing the existing B3 ticker catalog. V15 adds market-specific
+asset targets, ceiling prices and contribution eligibility. The authenticated
+`GET /v1/portfolio/{id}/markets` lists the root and linked contexts. Deleting the
+root also deletes its linked market portfolios.
+
+The foreign account API can open a market context and search assets, record
+purchases and sales, list, edit and delete movements, and calculate current positions,
+remaining invested cost and unrealized result in the market currency. It does not
+place brokerage orders or convert currencies. `GET` and `PUT` on
+`/v1/portfolio/{id}/market-account/settings` read and update targets, ceilings
+and eligibility; omitted assets retain their settings. The existing suggestions
+and sales-rebalance APIs use these settings and the market's quote provider.
+Simulations use whole units and exclude taxes and costs. The existing Brazilian summary,
+allocation and asset-preference endpoints are not foreign-market equivalents;
+the foreign account currently has a separate overview and does not support all
+Brazilian screens and features. Foreign assets are currently classified as equities;
+additional instrument categories require extending their market-specific catalog.
+
+The CotaTrack Stocks adapter is disabled by default. Enable it with
+`investize.market-data.cotatrack-stocks.enabled=true` and
+`investize.market-data.cotatrack-stocks.base-url` pointing to the CotaTrack REST
+service (for example `http://localhost:9090`). The service itself must have its
+Stocks feature enabled and a valid Twelve Data API key, configured on CotaTrack,
+not in the frontend or URL. Consult CotaTrack's Stocks documentation for provider
+quotas, feed coverage and data distribution rights. A configured provider is
+required to create the corresponding market account and load its quotes. Existing
+accounts can still be opened to inspect positions and movement history if the
+provider is disabled or unavailable. Purchases, sales and settings for assets
+already registered in that account can also be updated without the provider;
+registering a new asset still requires it.
+
+The adapter uses the CotaTrack REST service's caches rather than a second
+application cache. It splits quote batches at 50 symbols, rejects missing,
+wrong-market, wrong-currency or stale quotes, and surfaces provider failures.
+Stock search returns catalog entries with any per-symbol quote errors separately.
+It requests `includeQuotes=false` to avoid consuming quote credits; deploy a
+CotaTrack REST version that supports this option.
+Existing B3 provider and API behavior are unchanged.
+The foreign overview displays the quote provider and observation time and allows
+reference quotes up to `investize.market-data.reference-max-quote-age` (7 days by
+default). Recommendations and rebalance simulations retain the stricter
+`investize.recommendations.max-quote-age` (24 hours by default). Both paths reject
+quotes CotaTrack marks stale; provider outages can still prevent valuation.
+If reference quotes are unavailable, the overview retains holdings and invested
+cost, returns `quoteError`, and leaves valuation fields null instead of inventing prices.
+
 ## Tests
 
 ```powershell

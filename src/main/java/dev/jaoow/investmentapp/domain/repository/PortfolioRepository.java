@@ -25,4 +25,10 @@ public interface PortfolioRepository extends JpaRepository<Portfolio, Long> {
 
     Page<Portfolio> findAllByUserEmail(Pageable pageable, String email);
 
+    Page<Portfolio> findAllByUserEmailAndParentPortfolioIdIsNull(Pageable pageable, String email);
+
+    List<Portfolio> findAllByParentPortfolioIdOrderByMarketCode(Long parentPortfolioId);
+
+    Optional<Portfolio> findByParentPortfolioIdAndMarketCode(Long parentPortfolioId, String marketCode);
+
 }

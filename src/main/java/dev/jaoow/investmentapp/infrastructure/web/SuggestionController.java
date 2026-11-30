@@ -34,7 +34,7 @@ public class SuggestionController {
             @Valid @RequestBody RecommendationCalculationRequest request) {
         SuggestionRequest suggestionRequest = new SuggestionRequest();
         suggestionRequest.setAmount(request.investmentAmount());
-        suggestionRequest.setCurrency("BRL");
+        suggestionRequest.setCurrency(null);
         SuggestionResponse result = suggestionService.suggest(portfolioId, suggestionRequest);
 
         var recommendations = result.getItems().stream().map(item -> {

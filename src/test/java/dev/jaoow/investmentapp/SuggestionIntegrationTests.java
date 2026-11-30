@@ -123,6 +123,16 @@ class SuggestionIntegrationTests {
 
     @Test
     @WithMockUser(username = "suggestion-owner@example.com", roles = "USER")
+    void rejectsCurrencyThatDoesNotMatchThePortfolioEvenWhenQuotesExist() throws Exception {
+        mockMvc.perform(post("/v1/portfolio/{id}/suggestions", portfolioId)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"amount\":150.00,\"currency\":\"USD\"}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("INVALID_CURRENCY"));
+    }
+
+    @Test
+    @WithMockUser(username = "suggestion-owner@example.com", roles = "USER")
     void returnsWholeUnitSuggestionWithExplanationAndResidual() throws Exception {
         mockMvc.perform(post("/v1/portfolio/{id}/suggestions", portfolioId)
                         .contentType(MediaType.APPLICATION_JSON)

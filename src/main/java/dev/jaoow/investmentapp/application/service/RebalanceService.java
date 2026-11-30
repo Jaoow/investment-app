@@ -9,7 +9,6 @@ import dev.jaoow.investmentapp.application.model.AssetConsolidation;
 import dev.jaoow.investmentapp.application.service.consolidation.AssetConsolidationService;
 import dev.jaoow.investmentapp.domain.entity.*;
 import dev.jaoow.investmentapp.domain.model.AssetCategory;
-import dev.jaoow.investmentapp.domain.repository.CategoryAllocationRepository;
 import dev.jaoow.investmentapp.domain.repository.PortfolioRepository;
 import dev.jaoow.investmentapp.domain.repository.TickerRepository;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -35,21 +34,21 @@ public class RebalanceService {
     private static final String SALE_DISCLAIMER = "Simulação baseada nas cotações atuais e nas metas definidas. Não constitui recomendação de investimento nem ordem de venda; custos, impostos sobre ganho de capital e liquidez não estão incluídos.";
 
     private final PortfolioRepository portfolioRepository;
-    private final CategoryAllocationRepository categoryAllocationRepository;
     private final AssetConsolidationService assetConsolidationService;
     private final MarketQuoteLoader marketQuoteLoader;
     private final TickerRepository tickerRepository;
+    private final MarketAllocationSource allocationSource;
 
     public RebalanceService(PortfolioRepository portfolioRepository,
-                            CategoryAllocationRepository categoryAllocationRepository,
                             AssetConsolidationService assetConsolidationService,
                             MarketQuoteLoader marketQuoteLoader,
-                            TickerRepository tickerRepository) {
+                            TickerRepository tickerRepository,
+                            MarketAllocationSource allocationSource) {
         this.portfolioRepository = portfolioRepository;
-        this.categoryAllocationRepository = categoryAllocationRepository;
         this.assetConsolidationService = assetConsolidationService;
         this.marketQuoteLoader = marketQuoteLoader;
         this.tickerRepository = tickerRepository;
+        this.allocationSource = allocationSource;
     }
 
     @PreAuthorize("hasRole('USER') and @portfolioSecurity.isOwner(#portfolioId, authentication)")
@@ -57,7 +56,7 @@ public class RebalanceService {
     public List<RebalanceRecommendationResponse> generateRebalanceRecommendations(Long portfolioId, String categoryFilter) {
         Portfolio portfolio = portfolioRepository.findById(portfolioId)
                 .orElseThrow(() -> new PortfolioNotFoundException(portfolioId));
-        List<CategoryAllocation> categoryAllocations = categoryAllocationRepository.findByPortfolioId(portfolioId);
+        List<CategoryAllocation> categoryAllocations = allocationSource.allocations(portfolio);
         Map<String, BigDecimal> quantities = assetConsolidationService.processAssetMovements(portfolio).stream()
                 .collect(Collectors.toMap(AssetConsolidation::getTickerSymbol, AssetConsolidation::getTotalQuantity));
 
@@ -67,7 +66,7 @@ public class RebalanceService {
                 .collect(Collectors.toSet()));
         tickers.addAll(quantities.keySet());
 
-        Map<String, BigDecimal> prices = loadPrices(tickers);
+        Map<String, BigDecimal> prices = loadPrices(portfolio.getMarketCode(), tickers);
 
         BigDecimal portfolioValue = quantities.entrySet().stream()
                 .map(entry -> entry.getValue().multiply(prices.get(entry.getKey())))
@@ -124,21 +123,34 @@ public class RebalanceService {
     public RebalanceSalePlanResponse planSales(Long portfolioId, RebalanceSaleRequest request) {
         Portfolio portfolio = portfolioRepository.findById(portfolioId)
                 .orElseThrow(() -> new PortfolioNotFoundException(portfolioId));
-        List<CategoryAllocation> categoryAllocations = categoryAllocationRepository.findByPortfolioId(portfolioId);
+        List<CategoryAllocation> categoryAllocations = allocationSource.allocations(portfolio);
         Map<String, BigDecimal> targets = effectiveTargets(categoryAllocations);
         List<AssetConsolidation> consolidations = assetConsolidationService.processAssetMovements(portfolio);
-        Map<String, BigDecimal> prices = loadPrices(consolidations.stream()
+        Set<String> quoteSymbols = consolidations.stream()
                 .map(AssetConsolidation::getTickerSymbol)
-                .collect(Collectors.toSet()));
+                .collect(Collectors.toSet());
+        if (portfolio.getParentPortfolioId() != null && request.mode() == RebalanceSaleRequest.Mode.REALLOCATION) {
+            targets.forEach((symbol, target) -> { if (target.signum() > 0) quoteSymbols.add(symbol); });
+        }
+        Map<String, BigDecimal> prices = loadPrices(portfolio.getMarketCode(), quoteSymbols);
         Map<String, AssetCategory> categories = resolveCategories(categoryAllocations, prices.keySet());
 
-        List<HeldAsset> assets = consolidations.stream()
+        List<HeldAsset> assets = new ArrayList<>(consolidations.stream()
                 .map(consolidation -> HeldAsset.of(consolidation, prices.get(consolidation.getTickerSymbol()),
                         targets.getOrDefault(consolidation.getTickerSymbol(), BigDecimal.ZERO),
                         categories.getOrDefault(consolidation.getTickerSymbol(), AssetCategory.OTHERS)))
                 .filter(asset -> asset.price().signum() > 0)
-                .sorted(Comparator.comparing(HeldAsset::ticker))
-                .toList();
+                .toList());
+        if (portfolio.getParentPortfolioId() != null && request.mode() == RebalanceSaleRequest.Mode.REALLOCATION) {
+            Set<String> held = assets.stream().map(HeldAsset::ticker).collect(Collectors.toSet());
+            targets.forEach((symbol, target) -> {
+                if (target.signum() > 0 && !held.contains(symbol)) {
+                    assets.add(new HeldAsset(symbol, BigDecimal.ZERO, BigDecimal.ZERO, prices.get(symbol),
+                            target, categories.getOrDefault(symbol, AssetCategory.OTHERS)));
+                }
+            });
+        }
+        assets.sort(Comparator.comparing(HeldAsset::ticker));
         BigDecimal total = assets.stream().map(HeldAsset::value).reduce(BigDecimal.ZERO, BigDecimal::add);
 
         Map<String, BigDecimal> projected = new LinkedHashMap<>();
@@ -334,9 +346,9 @@ public class RebalanceService {
         return categories;
     }
 
-    private Map<String, BigDecimal> loadPrices(Set<String> tickers) {
+    private Map<String, BigDecimal> loadPrices(String marketCode, Set<String> tickers) {
         Map<String, BigDecimal> prices = new HashMap<>();
-        marketQuoteLoader.loadFresh(tickers).forEach((ticker, quote) -> prices.put(ticker, quote.price()));
+        marketQuoteLoader.loadFreshForMarket(marketCode, tickers).forEach((ticker, quote) -> prices.put(ticker, quote.price()));
         return prices;
     }
 
@@ -345,6 +357,7 @@ public class RebalanceService {
     }
 
     private static BigDecimal percentage(BigDecimal value, BigDecimal total) {
+        if (total.signum() == 0) return BigDecimal.ZERO;
         return value.multiply(ONE_HUNDRED).divide(total, 4, RoundingMode.HALF_UP);
     }
 

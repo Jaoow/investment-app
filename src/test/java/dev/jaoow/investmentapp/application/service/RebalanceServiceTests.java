@@ -13,6 +13,9 @@ import dev.jaoow.investmentapp.domain.model.MovementType;
 import dev.jaoow.investmentapp.domain.repository.CategoryAllocationRepository;
 import dev.jaoow.investmentapp.domain.repository.PortfolioRepository;
 import dev.jaoow.investmentapp.domain.repository.TickerRepository;
+import dev.jaoow.investmentapp.domain.repository.InvestmentMarketRepository;
+import dev.jaoow.investmentapp.domain.repository.PortfolioAssetPreferenceRepository;
+import dev.jaoow.investmentapp.domain.repository.MarketPortfolioAssetRepository;
 import org.junit.jupiter.api.Test;
 
 import java.math.BigDecimal;
@@ -67,10 +70,12 @@ class RebalanceServiceTests {
 
         RebalanceService service = new RebalanceService(
                 portfolioRepository,
-                allocationRepository,
                 new AssetConsolidationService(),
-                new MarketQuoteLoader(quoteProvider, freshness),
-                mock(TickerRepository.class)
+                new MarketQuoteLoader(quoteProvider, freshness, new MarketDataProviders(List.of()),
+                        mock(InvestmentMarketRepository.class)),
+                mock(TickerRepository.class),
+                new MarketAllocationSource(allocationRepository, mock(PortfolioAssetPreferenceRepository.class),
+                        mock(MarketPortfolioAssetRepository.class))
         );
 
         var recommendations = service.generateRebalanceRecommendations(1L, null);
@@ -159,8 +164,11 @@ class RebalanceServiceTests {
                 "ABC", quote("ABC", "20", now),
                 "DEF", quote("DEF", "20", now)));
 
-        return new RebalanceService(portfolioRepository, allocationRepository, new AssetConsolidationService(),
-                new MarketQuoteLoader(quoteProvider, freshness), mock(TickerRepository.class));
+        return new RebalanceService(portfolioRepository, new AssetConsolidationService(),
+                new MarketQuoteLoader(quoteProvider, freshness, new MarketDataProviders(List.of()),
+                        mock(InvestmentMarketRepository.class)), mock(TickerRepository.class),
+                new MarketAllocationSource(allocationRepository, mock(PortfolioAssetPreferenceRepository.class),
+                        mock(MarketPortfolioAssetRepository.class)));
     }
 
     private AssetMovement movement(String ticker, String quantity, String price, MovementType type) {

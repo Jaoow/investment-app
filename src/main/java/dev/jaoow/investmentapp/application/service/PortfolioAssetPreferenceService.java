@@ -9,6 +9,7 @@ import dev.jaoow.investmentapp.application.dto.response.PortfolioAssetSettingRes
 import dev.jaoow.investmentapp.application.exception.PortfolioNotFoundException;
 import dev.jaoow.investmentapp.application.exception.ResourceNotFoundException;
 import dev.jaoow.investmentapp.application.exception.TickerNotFoundException;
+import dev.jaoow.investmentapp.application.exception.InvalidPortfolioPositionException;
 import dev.jaoow.investmentapp.domain.entity.Portfolio;
 import dev.jaoow.investmentapp.domain.entity.PortfolioAssetPreference;
 import dev.jaoow.investmentapp.domain.entity.PriceCeilingHistory;
@@ -88,6 +89,7 @@ public class PortfolioAssetPreferenceService {
 
         Portfolio portfolio = portfolioRepository.findById(portfolioId)
                 .orElseThrow(() -> new PortfolioNotFoundException(portfolioId));
+        requireLegacyMarket(portfolio);
         PortfolioAssetPreference preference = preferenceRepository
                 .findByPortfolioIdAndTickerSymbol(portfolioId, tickerSymbol)
                 .orElseGet(PortfolioAssetPreference::new);
@@ -105,6 +107,9 @@ public class PortfolioAssetPreferenceService {
     @Transactional
     @PreAuthorize("hasRole('USER') and @portfolioSecurity.isOwner(#portfolioId, authentication)")
     public void deletePreference(Long portfolioId, String tickerSymbol) {
+        Portfolio portfolio = portfolioRepository.findById(portfolioId)
+                .orElseThrow(() -> new PortfolioNotFoundException(portfolioId));
+        requireLegacyMarket(portfolio);
         tickerSymbol = TickerSymbol.normalize(tickerSymbol);
         if (!tickerRepository.existsById(tickerSymbol)) {
             throw new TickerNotFoundException(tickerSymbol);
@@ -144,6 +149,7 @@ public class PortfolioAssetPreferenceService {
         }
         Portfolio portfolio = portfolioRepository.findById(portfolioId)
                 .orElseThrow(() -> new PortfolioNotFoundException(portfolioId));
+        requireLegacyMarket(portfolio);
         Map<String, Boolean> normalizedSettings = new LinkedHashMap<>();
         request.assets().forEach((tickerSymbol, enabled) -> {
             normalizedSettings.put(TickerSymbol.normalize(tickerSymbol), enabled);
@@ -233,6 +239,12 @@ public class PortfolioAssetPreferenceService {
         entry.setAction(action);
         entry.setChangedAt(Instant.now());
         historyRepository.save(entry);
+    }
+
+    private void requireLegacyMarket(Portfolio portfolio) {
+        if (portfolio.getParentPortfolioId() != null || !"BR".equals(portfolio.getMarketCode())) {
+            throw new InvalidPortfolioPositionException("Preferências de mercado exterior ainda não estão disponíveis.");
+        }
     }
 
     private PortfolioAssetPreferenceResponse toResponse(PortfolioAssetPreference preference) {

@@ -5,18 +5,19 @@ import dev.jaoow.investmentapp.application.dto.response.ExcludedSuggestionRespon
 import dev.jaoow.investmentapp.application.dto.response.SuggestionItemResponse;
 import dev.jaoow.investmentapp.application.dto.response.SuggestionResponse;
 import dev.jaoow.investmentapp.application.exception.MarketDataUnavailableException;
+import dev.jaoow.investmentapp.application.exception.InvalidCurrencyException;
 import dev.jaoow.investmentapp.application.exception.PortfolioNotFoundException;
 import dev.jaoow.investmentapp.application.model.AssetConsolidation;
 import dev.jaoow.investmentapp.application.model.MarketQuote;
 import dev.jaoow.investmentapp.application.service.MarketQuoteLoader;
+import dev.jaoow.investmentapp.application.service.MarketAllocationSource;
 import dev.jaoow.investmentapp.application.service.consolidation.AssetConsolidationService;
 import dev.jaoow.investmentapp.domain.entity.AssetAllocation;
 import dev.jaoow.investmentapp.domain.entity.CategoryAllocation;
 import dev.jaoow.investmentapp.domain.entity.Portfolio;
 import dev.jaoow.investmentapp.domain.entity.PortfolioAssetPreference;
-import dev.jaoow.investmentapp.domain.repository.CategoryAllocationRepository;
-import dev.jaoow.investmentapp.domain.repository.PortfolioAssetPreferenceRepository;
 import dev.jaoow.investmentapp.domain.repository.PortfolioRepository;
+import dev.jaoow.investmentapp.domain.repository.InvestmentMarketRepository;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -39,28 +40,28 @@ public class SuggestionService {
     private static final BigDecimal MAX_ALLOCATION_GAP = BigDecimal.valueOf(20);
 
     private final PortfolioRepository portfolioRepository;
-    private final CategoryAllocationRepository categoryAllocationRepository;
-    private final PortfolioAssetPreferenceRepository preferenceRepository;
     private final AssetConsolidationService assetConsolidationService;
     private final MarketQuoteLoader marketQuoteLoader;
     private final RecommendationWeights recommendationWeights;
     private final RecommendationAllocator recommendationAllocator;
+    private final InvestmentMarketRepository marketRepository;
+    private final MarketAllocationSource allocationSource;
 
     public SuggestionService(
             PortfolioRepository portfolioRepository,
-            CategoryAllocationRepository categoryAllocationRepository,
-            PortfolioAssetPreferenceRepository preferenceRepository,
             AssetConsolidationService assetConsolidationService,
             MarketQuoteLoader marketQuoteLoader,
             RecommendationWeights recommendationWeights,
-            RecommendationAllocator recommendationAllocator) {
+            RecommendationAllocator recommendationAllocator,
+            InvestmentMarketRepository marketRepository,
+            MarketAllocationSource allocationSource) {
         this.portfolioRepository = portfolioRepository;
-        this.categoryAllocationRepository = categoryAllocationRepository;
-        this.preferenceRepository = preferenceRepository;
         this.assetConsolidationService = assetConsolidationService;
         this.marketQuoteLoader = marketQuoteLoader;
         this.recommendationWeights = recommendationWeights;
         this.recommendationAllocator = recommendationAllocator;
+        this.marketRepository = marketRepository;
+        this.allocationSource = allocationSource;
     }
 
     @Transactional(readOnly = true)
@@ -68,12 +69,18 @@ public class SuggestionService {
     public SuggestionResponse suggest(Long portfolioId, SuggestionRequest request) {
         Portfolio portfolio = portfolioRepository.findById(portfolioId)
                 .orElseThrow(() -> new PortfolioNotFoundException(portfolioId));
+        String marketCurrency = marketRepository.findById(portfolio.getMarketCode())
+                .orElseThrow(() -> new MarketDataUnavailableException("Portfolio market is unavailable."))
+                .getCurrencyCode();
+        if (request.getCurrency() != null && !marketCurrency.equals(request.getCurrency())) {
+            throw new InvalidCurrencyException("Requested currency does not match portfolio market currency.");
+        }
 
         Map<String, BigDecimal> quantities = assetConsolidationService.processAssetMovements(portfolio).stream()
                 .collect(Collectors.toMap(AssetConsolidation::getTickerSymbol, AssetConsolidation::getTotalQuantity));
         Map<String, BigDecimal> targetPercentages = effectiveTargetPercentages(
-                categoryAllocationRepository.findByPortfolioId(portfolioId));
-        Map<String, PortfolioAssetPreference> preferences = preferenceRepository.findAllByPortfolioId(portfolioId).stream()
+                allocationSource.allocations(portfolio));
+        Map<String, PortfolioAssetPreference> preferences = allocationSource.preferences(portfolio).stream()
                 .collect(Collectors.toMap(PortfolioAssetPreference::getTickerSymbol, preference -> preference));
 
         Set<String> quoteSymbols = new HashSet<>(quantities.keySet());
@@ -81,7 +88,7 @@ public class SuggestionService {
                 .filter(preferences::containsKey)
                 .forEach(quoteSymbols::add);
 
-        Map<String, MarketQuote> quotes = loadFreshQuotes(quoteSymbols, request.getCurrency());
+        Map<String, MarketQuote> quotes = loadFreshQuotes(portfolio.getMarketCode(), quoteSymbols, marketCurrency);
         BigDecimal currentPortfolioValue = quantities.entrySet().stream()
                 .map(entry -> entry.getValue().multiply(quotes.get(entry.getKey()).price()))
                 .reduce(BigDecimal.ZERO, BigDecimal::add);
@@ -114,7 +121,7 @@ public class SuggestionService {
                 .map(RecommendationAllocation::estimatedValue)
                 .reduce(BigDecimal.ZERO, BigDecimal::add));
         response.setRemainingAmount(remainingAmount);
-        response.setCurrency(request.getCurrency());
+        response.setCurrency(marketCurrency);
         response.setItems(allocations.stream()
                 .map(allocation -> toResponse(allocation, quotes.get(allocation.candidate().tickerSymbol())))
                 .toList());
@@ -143,8 +150,8 @@ public class SuggestionService {
         return targets;
     }
 
-    private Map<String, MarketQuote> loadFreshQuotes(Set<String> symbols, String currency) {
-        Map<String, MarketQuote> quotes = marketQuoteLoader.loadFresh(symbols);
+    private Map<String, MarketQuote> loadFreshQuotes(String marketCode, Set<String> symbols, String currency) {
+        Map<String, MarketQuote> quotes = marketQuoteLoader.loadFreshForMarket(marketCode, symbols);
         quotes.forEach((symbol, quote) -> {
             if (!currency.equals(quote.currency())) {
                 throw new MarketDataUnavailableException("Quote currency for " + symbol
@@ -170,7 +177,7 @@ public class SuggestionService {
                                 excluded.add(new ExcludedSuggestionResponse(ticker, "Ativo desabilitado para sugestões de aporte."));
                                 return;
                         }
-            if (preference == null) {
+            if (preference == null || preference.getPriceCeiling() == null) {
                 excluded.add(new ExcludedSuggestionResponse(ticker, "Cadastre um preço teto para este ativo nesta carteira."));
                 return;
             }

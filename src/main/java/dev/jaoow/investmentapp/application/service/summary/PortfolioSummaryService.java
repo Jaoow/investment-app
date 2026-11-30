@@ -3,6 +3,7 @@ package dev.jaoow.investmentapp.application.service.summary;
 import dev.jaoow.investmentapp.application.dto.response.summary.AssetSummaryResponse;
 import dev.jaoow.investmentapp.application.dto.response.summary.PortfolioSummaryResponse;
 import dev.jaoow.investmentapp.application.exception.PortfolioNotFoundException;
+import dev.jaoow.investmentapp.application.exception.MarketDataUnavailableException;
 import dev.jaoow.investmentapp.application.service.consolidation.AssetConsolidationService;
 import dev.jaoow.investmentapp.application.model.AssetConsolidation;
 import dev.jaoow.investmentapp.domain.entity.Portfolio;
@@ -45,6 +46,11 @@ public class PortfolioSummaryService {
     public PortfolioSummaryResponse getPortfolioSummary(Long portfolioId, String category, boolean includeQuotes) {
         Portfolio portfolio = portfolioRepository.findById(portfolioId)
                 .orElseThrow(() -> new PortfolioNotFoundException(portfolioId));
+
+        if (!"BR".equals(portfolio.getMarketCode())) {
+            throw new MarketDataUnavailableException(
+                    "Portfolio summaries are not yet available for market " + portfolio.getMarketCode() + ".");
+        }
 
         List<AssetConsolidation> assetConsolidations = assetConsolidationService.processAssetMovements(portfolio);
         List<AssetConsolidation> filteredAssets = category != null

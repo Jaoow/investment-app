@@ -111,7 +111,8 @@ public class PortfolioShareService {
         Portfolio portfolio = share.getPortfolio();
         List<AssetConsolidation> positions = consolidationService.processAssetMovements(portfolio);
         Map<String, MarketQuote> quotes = share.isIncludeValues()
-                ? marketQuoteLoader.loadFresh(positions.stream().map(AssetConsolidation::getTickerSymbol).toList())
+                ? marketQuoteLoader.loadFreshForMarket(portfolio.getMarketCode(),
+                        positions.stream().map(AssetConsolidation::getTickerSymbol).toList())
                 : Map.of();
 
         SharedPortfolioSnapshotResponse response = new SharedPortfolioSnapshotResponse();

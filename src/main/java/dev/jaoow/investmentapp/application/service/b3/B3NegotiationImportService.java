@@ -72,6 +72,7 @@ public class B3NegotiationImportService {
         // Resolve old tickers
         resolveTickers(snapshot.getItems());
         Portfolio portfolio = ledger.lock(portfolioId);
+        ledger.requireLegacyMarket(portfolio);
 
         // Idempotency: check if exact file was imported
         importHistoryRepository.findByPortfolioIdAndFileHash(portfolioId, snapshot.getFileHash())

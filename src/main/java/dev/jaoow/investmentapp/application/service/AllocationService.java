@@ -39,10 +39,12 @@ public class AllocationService {
     @Transactional
     @PreAuthorize("hasRole('USER') and @portfolioSecurity.isOwner(#portfolioId, authentication)")
     public void setCategoryAllocations(Long portfolioId, List<CategoryAllocationRequest> categoryAllocations) {
-        validateAllocations(categoryAllocations);
-
         Portfolio portfolio = portfolioRepository.findById(portfolioId)
                 .orElseThrow(() -> new PortfolioNotFoundException(portfolioId));
+        if (portfolio.getParentPortfolioId() != null || !"BR".equals(portfolio.getMarketCode())) {
+            throw new InvalidAllocationException("Metas de mercado exterior ainda não estão disponíveis.");
+        }
+        validateAllocations(categoryAllocations);
 
         categoryAllocationRepository.deleteAllByPortfolioId(portfolioId);
         // Flush removals before inserting replacements with the same unique category key.

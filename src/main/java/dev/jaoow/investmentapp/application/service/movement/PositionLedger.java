@@ -82,6 +82,12 @@ public class PositionLedger {
         }
     }
 
+    public void requireLegacyMarket(Portfolio portfolio) {
+        if (portfolio.getParentPortfolioId() != null || !"BR".equals(portfolio.getMarketCode())) {
+            throw new InvalidPortfolioPositionException("Este endpoint é exclusivo da carteira brasileira.");
+        }
+    }
+
     public void advance(Portfolio portfolio) {
         portfolio.setPositionRevision(Math.addExact(portfolio.getPositionRevision(), 1));
     }

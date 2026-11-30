@@ -69,6 +69,11 @@ public class GlobalExceptionHandler {
         return error(HttpStatus.BAD_REQUEST, "INVALID_TICKER", ex.getMessage(), null);
     }
 
+    @ExceptionHandler(InvalidCurrencyException.class)
+    public ResponseEntity<ErrorResponse> handleInvalidCurrencyException(InvalidCurrencyException ex) {
+        return error(HttpStatus.BAD_REQUEST, "INVALID_CURRENCY", ex.getMessage(), null);
+    }
+
     @ExceptionHandler(InvalidAllocationException.class)
     public ResponseEntity<ErrorResponse> handleInvalidAllocationException(InvalidAllocationException ex) {
         return error(HttpStatus.BAD_REQUEST, "INVALID_ALLOCATION", "Allocation is invalid.", ex.getMessage());

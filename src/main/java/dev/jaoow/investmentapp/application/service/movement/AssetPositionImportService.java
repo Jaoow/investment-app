@@ -47,6 +47,7 @@ public class AssetPositionImportService {
         try {
             List<AssetPositionRequest> positions = fileProcessor.processExcelFile(file);
             Portfolio portfolio = ledger.lock(portfolioId);
+            ledger.requireLegacyMarket(portfolio);
             ledger.requireMutableHistory(ledger.history(portfolioId));
             assetMovementRepository.deleteAllByPortfolio(portfolio);
             portfolio.getAssetMovements().clear();

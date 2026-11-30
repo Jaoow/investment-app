@@ -59,6 +59,7 @@ public class AssetMovementService {
     @Transactional
     public List<AssetMovementResponse> createAssetMovementsBulk(Long portfolioId, List<AssetMovementRequest> assetMovementRequests) {
         Portfolio portfolio = ledger.lock(portfolioId);
+        ledger.requireLegacyMarket(portfolio);
 
         List<AssetMovement> assetMovements = assetMovementRequests.stream()
                 .map(request -> {
@@ -111,6 +112,7 @@ public class AssetMovementService {
     @Transactional
     public AssetMovementResponse updateAssetMovement(Long portfolioId, Long movementId, AssetMovementRequest assetMovementRequest) {
         Portfolio portfolio = ledger.lock(portfolioId);
+        ledger.requireLegacyMarket(portfolio);
         ledger.requireMutableHistory(ledger.history(portfolioId));
         if (assetMovementRequest.getType() != MovementType.BUY && assetMovementRequest.getType() != MovementType.SELL) {
             throw new InvalidPortfolioPositionException("Use o endpoint de ajuste para corrigir a posição.");
@@ -136,6 +138,7 @@ public class AssetMovementService {
     @Transactional
     public void deleteAssetMovement(Long portfolioId, Long movementId) {
         Portfolio portfolio = ledger.lock(portfolioId);
+        ledger.requireLegacyMarket(portfolio);
         List<AssetMovement> history = ledger.history(portfolioId);
         ledger.requireMutableHistory(history);
         AssetMovement assetMovement = assetMovementRepository.findById(movementId)
