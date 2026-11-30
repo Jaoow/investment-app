@@ -1835,3 +1835,16 @@ DEFINIÇÃO DE PRONTO DE UM ITEM
 - **Riscos:**
   - As capturas de referência são específicas da plataforma (`*-win32.png`); em CI Linux será preciso gerar outras.
   - Novas regras de CSS precisam respeitar a posição na cascata.
+
+#### Onda 2 — em pausa (MT-02 parcial)
+- **MT-02 parte 1, concluída e commitada:**
+  - `src/shared/ui/` reúne `Button`, `Input`, `EmptyState` e `OverflowMenu` (movidos) e os novos `Dialog` (`<dialog>` + `showModal`, foco devolvido ao fechar), `ConfirmDialog` (com `requireText`), `Tabs`/`TabPanel` (WAI-ARIA), `Toast`/`ToastProvider` (+ `toastContext.ts`) e `SaveStatus`.
+  - Há testes para eles e polyfill de `<dialog>` em `src/test/setup.ts`.
+  - Validação: lint, `lint:css`, typecheck, 129 testes, build e 44 E2E verdes.
+- **Pendente no MT-02:**
+  - Primitivos ainda não criados: `DataTable`, `MoneyInput`, `AssetAvatar`, `StatusBadge`, `Skeleton`, `ErrorState`, `Tooltip` e o barrel `index.ts`. `EmptyState` também ainda não ganhou `action`.
+  - Montar o `ToastProvider` no `AppProviders`.
+  - Migrar os 3 diálogos para `Dialog` e os 6 avatares para `AssetAvatar`.
+  - Reduzir os estilos inline para ≤ 10.
+- **Desvio:** `EmptyState` mantém a prop `detail` (em vez de `description`) para não alterar cerca de 15 usos.
+- **Próximos:** concluir o MT-02, depois QW-06, QW-11, QW-12, QW-14 e MT-08.
