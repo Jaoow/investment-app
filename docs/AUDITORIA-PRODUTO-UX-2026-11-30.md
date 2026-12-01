@@ -1844,7 +1844,7 @@ DEFINIÇÃO DE PRONTO DE UM ITEM
 - **Validação FE:** `npm run lint`, `npm run lint:css`, `npm run typecheck`, `npm test` (25 arquivos/137 testes), `npm run build` e `npm run test:e2e` (44 testes) passaram.
 - **Capturas:** atualizadas as baselines desktop/mobile de Ativo e a baseline mobile de Rebalanceamento após a migração visual dos avatares.
 - **Desvios:** `EmptyState` mantém a prop `detail` (em vez de `description`) para preservar os usos existentes; `npm run format:check` ainda aponta 14 arquivos e a formatação global fica para o restante de MT-03, evitando misturar a etapa de formatação neste commit.
-- **Próximo:** QW-06, depois QW-11, QW-12, QW-14 e MT-08.
+- **Próximo:** QW-11, depois QW-12, QW-14 e MT-08.
 
 #### QW-06 — concluído
 - **Implementação:** exclusão de carteira e movimentação agora exige confirmação por diálogo; carteira requer digitação exata do nome persistido, exclusão da última carteira abre diretamente a criação com aviso; falha ao copiar Markdown aparece inline com `role="status"`.
@@ -1853,3 +1853,7 @@ DEFINIÇÃO DE PRONTO DE UM ITEM
 - **Validação FE:** `npm run lint`, `npm run lint:css`, `npm run typecheck`, `npm test` (27 arquivos/139 testes), `npm run build` e `npm run test:e2e` (44 testes) passaram; `rg "window\.confirm|[^.]alert\(" src` não encontrou ocorrências.
 - **Desvios:** `ConfirmDialog` foi reutilizado de `src/shared/ui/` (criado em MT-02), não recriado no caminho antigo `src/shared/components/`; o foco inicial é aplicado via `data-dialog-autofocus` porque o polyfill do jsdom não reproduz o foco nativo.
 - **Próximo:** QW-11, respeitando a ordem da Onda 2.
+
+#### Estado atual — 2026-12-01
+- **Onda 2:** em andamento; MT-02 e QW-06 concluídos (2 de 6 itens). QW-11 é o próximo; QW-12, QW-14 e MT-08 permanecem pendentes. Não avançar para a Onda 3 até concluir e validar todos os itens da Onda 2.
+- **Branch publicada:** `feat/evolucao-investize` foi enviada para `origin` nos repositórios `investment-app`, `investment-app-frontend` e `CotaTrack`. No CotaTrack, o head publicado inclui o commit preexistente `1464717` (`feat: conta exterior (WIP existente)`); esse trabalho permanece fora do escopo de MT-02/QW-06 e deve ser considerado ao preparar PRs.
