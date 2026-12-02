@@ -67,8 +67,17 @@ wsl.exe --cd "$PWD" --exec docker compose -f compose.local.yml stop postgres
 ### Alternative: existing PostgreSQL and explicit environment variables
 
 Start PostgreSQL for local development. `docker-compose.yml` has no default secrets:
-`POSTGRES_PASSWORD` and `JWT_SECRET_KEY` must be set, otherwise Compose stops with an
-explicit error (this also applies to `docker compose config`):
+the database password and `JWT_SECRET_KEY` must be set, otherwise Compose stops with
+an explicit error (this also applies to `docker compose config`). On Linux, load the
+existing API environment file explicitly; Compose does not load `.env.local` by default:
+
+```bash
+docker compose --env-file .env.local up -d
+```
+
+The Compose file uses `POSTGRES_PASSWORD` when provided, or falls back to
+`JDBC_DATABASE_PASSWORD` from `.env.local`. The checked-in local setup template
+provides the latter. For a shell without an env file, set the values explicitly.
 
 ```powershell
 $env:POSTGRES_PASSWORD = "<local database password>"
