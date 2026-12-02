@@ -2,6 +2,7 @@ package dev.jaoow.investmentapp.infrastructure.web;
 
 import dev.jaoow.investmentapp.application.dto.request.PortfolioRequest;
 import dev.jaoow.investmentapp.application.dto.response.PortfolioResponse;
+import dev.jaoow.investmentapp.application.dto.response.PortfolioMarketResponse;
 import dev.jaoow.investmentapp.application.dto.response.summary.PortfolioSummaryResponse;
 import dev.jaoow.investmentapp.application.service.PortfolioService;
 import dev.jaoow.investmentapp.application.service.summary.PortfolioSummaryService;
@@ -40,6 +41,11 @@ public class PortfolioController {
     @GetMapping("/{portfolioId}")
     public PortfolioResponse getPortfolio(@PathVariable Long portfolioId, Principal principal) {
         return portfolioService.getPortfolioByIdAndUserId(portfolioId, principal);
+    }
+
+    @GetMapping("/{portfolioId}/markets")
+    public List<PortfolioMarketResponse> getMarkets(@PathVariable Long portfolioId, Principal principal) {
+        return portfolioService.getMarkets(portfolioId, principal);
     }
 
     @PutMapping("/{portfolioId}")

@@ -6,7 +6,7 @@ import jakarta.persistence.EnumType;
 import jakarta.persistence.Enumerated;
 import jakarta.persistence.Id;
 import lombok.Data;
-import java.math.BigDecimal;
+
 
 @Entity
 @Data
@@ -21,5 +21,7 @@ public class Ticker {
 
     private String subSector;
 
-    private BigDecimal priceCeiling;
+    private String name;
+
+    private String logoUrl;
 }

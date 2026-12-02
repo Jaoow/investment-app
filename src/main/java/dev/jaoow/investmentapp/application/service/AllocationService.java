@@ -2,17 +2,24 @@ package dev.jaoow.investmentapp.application.service;
 
 import dev.jaoow.investmentapp.application.dto.request.CategoryAllocationRequest;
 import dev.jaoow.investmentapp.application.dto.response.CategoryAllocationResponse;
+import dev.jaoow.investmentapp.application.exception.InvalidAllocationException;
 import dev.jaoow.investmentapp.application.exception.PortfolioNotFoundException;
+import dev.jaoow.investmentapp.application.exception.TickerNotFoundException;
 import dev.jaoow.investmentapp.domain.entity.*;
 import dev.jaoow.investmentapp.domain.model.AssetCategory;
 import dev.jaoow.investmentapp.domain.repository.CategoryAllocationRepository;
 import dev.jaoow.investmentapp.domain.repository.PortfolioRepository;
 import dev.jaoow.investmentapp.domain.repository.TickerRepository;
+import dev.jaoow.investmentapp.application.util.TickerSymbol;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.math.BigDecimal;
+import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
-import java.util.stream.Collectors;
+import java.util.Set;
 
 @Service
 public class AllocationService {
@@ -30,11 +37,18 @@ public class AllocationService {
     }
 
     @Transactional
+    @PreAuthorize("hasRole('USER') and @portfolioSecurity.isOwner(#portfolioId, authentication)")
     public void setCategoryAllocations(Long portfolioId, List<CategoryAllocationRequest> categoryAllocations) {
         Portfolio portfolio = portfolioRepository.findById(portfolioId)
                 .orElseThrow(() -> new PortfolioNotFoundException(portfolioId));
+        if (portfolio.getParentPortfolioId() != null || !"BR".equals(portfolio.getMarketCode())) {
+            throw new InvalidAllocationException("Metas de mercado exterior ainda não estão disponíveis.");
+        }
+        validateAllocations(categoryAllocations);
 
         categoryAllocationRepository.deleteAllByPortfolioId(portfolioId);
+        // Flush removals before inserting replacements with the same unique category key.
+        categoryAllocationRepository.flush();
 
         for (CategoryAllocationRequest request : categoryAllocations) {
             CategoryAllocation categoryAllocation = createCategoryAllocation(request, portfolio);
@@ -45,9 +59,11 @@ public class AllocationService {
         }
     }
 
+    @Transactional(readOnly = true)
+    @PreAuthorize("hasRole('USER') and @portfolioSecurity.isOwner(#portfolioId, authentication)")
     public List<CategoryAllocationResponse> getAllocationsWithZeroValues(Long portfolioId) {
         List<CategoryAllocation> existingAllocations = categoryAllocationRepository.findByPortfolioId(portfolioId);
-        List<CategoryAllocationResponse> allocationResponses = mapAllocationsToResponse(existingAllocations);
+        List<CategoryAllocationResponse> allocationResponses = new ArrayList<>(mapAllocationsToResponse(existingAllocations));
 
         return addMissingCategoriesWithZeroValues(portfolioId, allocationResponses);
     }
@@ -61,6 +77,9 @@ public class AllocationService {
     }
 
     private List<AssetAllocation> mapAssetAllocations(CategoryAllocationRequest request, CategoryAllocation categoryAllocation) {
+        if (request.getAssetAllocations() == null) {
+            return List.of();
+        }
         return request.getAssetAllocations().stream()
                 .map(assetRequest -> {
                     AssetAllocation assetAllocation = new AssetAllocation();
@@ -96,25 +115,61 @@ public class AllocationService {
         for (AssetCategory category : AssetCategory.values()) {
             boolean categoryExists = allocationResponses.stream().anyMatch(response -> response.getCategory() == category);
             if (!categoryExists) {
-                List<Ticker> tickers = tickerRepository.findAllByCategory(category);
-                List<CategoryAllocationResponse.AssetAllocationResponse> assetResponses = tickers.stream()
-                        .map(ticker -> {
-                            CategoryAllocationResponse.AssetAllocationResponse response = new CategoryAllocationResponse.AssetAllocationResponse();
-                            response.setTickerSymbol(ticker.getSymbol());
-                            response.setTargetPercentage(0.0);
-                            return response;
-                        })
-                        .toList();
-
                 CategoryAllocationResponse response = new CategoryAllocationResponse();
                 response.setCategory(category);
-                response.setCategoryTargetPercentage(0.0);
-                response.setAssetAllocations(assetResponses);
+                response.setCategoryTargetPercentage(BigDecimal.ZERO);
+                response.setAssetAllocations(List.of());
 
                 allocationResponses.add(response);
             }
         }
 
         return allocationResponses;
+    }
+
+    private void validateAllocations(List<CategoryAllocationRequest> requests) {
+        if (requests == null || requests.isEmpty()) {
+            throw new InvalidAllocationException("At least one category allocation is required.");
+        }
+
+        BigDecimal categoryTotal = requests.stream()
+                .map(CategoryAllocationRequest::getCategoryTargetPercentage)
+                .reduce(BigDecimal.ZERO, BigDecimal::add);
+        if (categoryTotal.compareTo(BigDecimal.valueOf(100)) > 0) {
+            throw new InvalidAllocationException("Category allocation targets must not exceed 100%.");
+        }
+
+        Set<AssetCategory> categories = new HashSet<>();
+        for (CategoryAllocationRequest request : requests) {
+            if (!categories.add(request.getCategory())) {
+                throw new InvalidAllocationException("Each asset category can only be configured once.");
+            }
+
+            List<CategoryAllocationRequest.AssetAllocationRequest> assets = request.getAssetAllocations() == null
+                    ? List.of() : request.getAssetAllocations();
+            BigDecimal assetTotal = assets.stream()
+                    .map(CategoryAllocationRequest.AssetAllocationRequest::getTargetPercentage)
+                    .reduce(BigDecimal.ZERO, BigDecimal::add);
+            if (assetTotal.compareTo(BigDecimal.valueOf(100)) > 0) {
+                throw new InvalidAllocationException("Asset allocation targets for "
+                        + request.getCategory() + " must not exceed 100%.");
+            }
+
+            Set<String> tickers = new HashSet<>();
+            for (CategoryAllocationRequest.AssetAllocationRequest assetRequest :
+                    assets) {
+                assetRequest.setTickerSymbol(TickerSymbol.normalize(assetRequest.getTickerSymbol()));
+                if (!tickers.add(assetRequest.getTickerSymbol())) {
+                    throw new InvalidAllocationException("Each ticker can only be configured once per category.");
+                }
+
+                Ticker ticker = tickerRepository.findById(assetRequest.getTickerSymbol())
+                        .orElseThrow(() -> new TickerNotFoundException(assetRequest.getTickerSymbol()));
+                if (ticker.getCategory() != request.getCategory()) {
+                    throw new InvalidAllocationException("Ticker " + ticker.getSymbol()
+                            + " does not belong to category " + request.getCategory() + ".");
+                }
+            }
+        }
     }
 }

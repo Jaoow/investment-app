@@ -16,8 +16,18 @@ public class Portfolio {
 
     private String name;
 
+    @Column(nullable = false, length = 16)
+    private String marketCode = "BR";
+
+    private Long parentPortfolioId;
+
+    private long positionRevision;
+
     @OneToMany(mappedBy = "portfolio", cascade = CascadeType.ALL, orphanRemoval = true)
     private List<AssetMovement> assetMovements = new LinkedList<>();
+
+    @OneToMany(mappedBy = "portfolio", cascade = CascadeType.ALL, orphanRemoval = true)
+    private List<CategoryAllocation> categoryAllocations = new LinkedList<>();
 
     @ManyToOne
     @JoinColumn(name = "user_id", nullable = false)
