@@ -95,6 +95,27 @@ $env:BRAPI_API_TOKEN = "<brapi API token>"
 .\mvnw.cmd spring-boot:run
 ```
 
+### Deploy to devices on the local network
+
+On Linux with Docker Compose, create `.env.local` from `.env.example` if needed and
+set a private `JWT_SECRET_KEY`. Then run from the repository root:
+
+```bash
+chmod +x scripts/deploy-local.sh
+./scripts/deploy-local.sh
+```
+
+The command builds and starts PostgreSQL, the API, and the frontend, then prints the
+address to open on another device connected to the same network. Run the same command
+again (or pass `redeploy`) after changes to rebuild and redeploy. Use `status` to see
+container state and `down` to stop the services; the database volume is preserved.
+Only the frontend is published to the network on port 3000; the API and database
+ports are limited to this computer. If automatic address detection selects the wrong
+network interface, set `LAN_IP` to the computer's Wi-Fi/Ethernet IPv4 address.
+Allow inbound TCP port 3000 in the computer's firewall if prompted, and ensure the
+router does not have client/AP isolation enabled. This is for a trusted local network,
+not public internet exposure.
+
 The compose credentials are for local development only. Do not reuse them in a shared or production environment, and do not commit tokens or JWT keys.
 
 Authentication requests are validated: registration requires a name (3–100 characters),
