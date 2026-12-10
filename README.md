@@ -163,6 +163,10 @@ wrong-market, wrong-currency or stale quotes, and surfaces provider failures.
 Stock search returns catalog entries with any per-symbol quote errors separately.
 It requests `includeQuotes=false` to avoid consuming quote credits; deploy a
 CotaTrack REST version that supports this option.
+
+The backend Docker build pins the compatible CotaTrack API revision in `Dockerfile`
+and verifies the cloned commit, so Docker cannot silently reuse a cached, incompatible
+API. When upgrading CotaTrack, update `COTATRACK_COMMIT` and its matching `COTATRACK_REF`.
 Existing B3 provider and API behavior are unchanged.
 The foreign overview displays the quote provider and observation time and allows
 reference quotes up to `investize.market-data.reference-max-quote-age` (7 days by
