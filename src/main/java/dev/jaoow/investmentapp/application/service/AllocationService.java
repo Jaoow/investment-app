@@ -39,12 +39,23 @@ public class AllocationService {
     @Transactional
     @PreAuthorize("hasRole('USER') and @portfolioSecurity.isOwner(#portfolioId, authentication)")
     public void setCategoryAllocations(Long portfolioId, List<CategoryAllocationRequest> categoryAllocations) {
+        replaceCategoryAllocations(portfolioId, categoryAllocations, false);
+    }
+
+    @Transactional
+    @PreAuthorize("hasRole('USER') and @portfolioSecurity.isOwner(#portfolioId, authentication)")
+    public void replaceCategoryAllocations(Long portfolioId, List<CategoryAllocationRequest> categoryAllocations) {
+        replaceCategoryAllocations(portfolioId, categoryAllocations, true);
+    }
+
+    private void replaceCategoryAllocations(
+            Long portfolioId, List<CategoryAllocationRequest> categoryAllocations, boolean allowEmpty) {
         Portfolio portfolio = portfolioRepository.findById(portfolioId)
                 .orElseThrow(() -> new PortfolioNotFoundException(portfolioId));
         if (portfolio.getParentPortfolioId() != null || !"BR".equals(portfolio.getMarketCode())) {
             throw new InvalidAllocationException("Metas de mercado exterior ainda não estão disponíveis.");
         }
-        validateAllocations(categoryAllocations);
+        validateAllocations(categoryAllocations, allowEmpty);
 
         categoryAllocationRepository.deleteAllByPortfolioId(portfolioId);
         // Flush removals before inserting replacements with the same unique category key.
@@ -127,10 +138,11 @@ public class AllocationService {
         return allocationResponses;
     }
 
-    private void validateAllocations(List<CategoryAllocationRequest> requests) {
-        if (requests == null || requests.isEmpty()) {
+    private void validateAllocations(List<CategoryAllocationRequest> requests, boolean allowEmpty) {
+        if (requests == null || (!allowEmpty && requests.isEmpty())) {
             throw new InvalidAllocationException("At least one category allocation is required.");
         }
+        if (requests.isEmpty()) return;
 
         BigDecimal categoryTotal = requests.stream()
                 .map(CategoryAllocationRequest::getCategoryTargetPercentage)

@@ -8,6 +8,7 @@ import dev.jaoow.investmentapp.domain.repository.PortfolioRepository;
 import dev.jaoow.investmentapp.domain.repository.TickerRepository;
 import dev.jaoow.investmentapp.domain.repository.user.UserRepository;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -113,7 +114,7 @@ class AllocationValidationIntegrationTests {
                     .andExpect(jsonPath("$.details.violations").isNotEmpty());
             assertEquitiesTarget(50);
         }
-        for (String body : new String[]{"[]", "[null]", """
+        for (String body : new String[]{"[null]", """
                 [{"category":"EQUITIES","categoryTargetPercentage":50,"assetAllocations":[null]}]
                 """, """
                 [{"category":"EQUITIES","categoryTargetPercentage":50,
@@ -126,6 +127,23 @@ class AllocationValidationIntegrationTests {
                     .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"));
             assertEquitiesTarget(50);
         }
+    }
+
+    @Test
+    void emptyPutRemovesAllSavedTargets() throws Exception {
+        saveInitialTargets();
+
+        write("PUT", "[]", 200);
+
+        assertEquitiesTarget(0);
+    }
+
+    @Test
+    void emptyPostIsStillRejected() throws Exception {
+        mvc.perform(request(HttpMethod.POST, "/v1/portfolio/{id}/allocations", portfolioId)
+                        .contentType(MediaType.APPLICATION_JSON).content("[]"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"));
     }
 
     private void saveInitialTargets() throws Exception {

@@ -281,8 +281,10 @@ The suggestion endpoint returns whole units, estimated value, residual amount, s
 Allocation percentages are decimal values with two fractional digits. Partial targets
 are allowed: category targets must total **at most 100%**, and asset targets within
 each category must also total **at most 100%**, including zero-target categories.
-The unassigned percentage is not redistributed automatically. Invalid replacements
-are rejected before existing allocations are removed. The effective asset target
+The unassigned percentage is not redistributed automatically. `PUT /allocations` with
+an empty array clears all saved category and asset targets; `POST /allocations` still
+requires at least one category. Invalid replacements are rejected before existing
+allocations are removed. The effective asset target
 is the product of category and within-category percentages.
 Summary profit percentages are calculated as `profit * 100 / invested`, rounded
 to two decimal places only at the end. A zero investment produces a zero percentage,

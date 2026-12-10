@@ -1,6 +1,6 @@
 FROM alpine/git:2.47.2 AS cotatrack-source
 
-ARG COTATRACK_REF=feat/v2
+ARG COTATRACK_REF=master
 RUN git clone --depth 1 --branch "${COTATRACK_REF}" \
     https://github.com/Jaoow/CotaTrack.git /opt/CotaTrack
 

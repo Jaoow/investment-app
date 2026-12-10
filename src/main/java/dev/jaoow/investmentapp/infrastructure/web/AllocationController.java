@@ -30,8 +30,8 @@ public class AllocationController {
 
     @PutMapping
     public void replaceTargetAllocations(@PathVariable Long portfolioId,
-                                         @RequestBody @Valid @NotEmpty List<@NotNull @Valid CategoryAllocationRequest> categoryAllocations) {
-        allocationService.setCategoryAllocations(portfolioId, categoryAllocations);
+                                         @RequestBody @Valid List<@NotNull @Valid CategoryAllocationRequest> categoryAllocations) {
+        allocationService.replaceCategoryAllocations(portfolioId, categoryAllocations);
     }
 
     @GetMapping
