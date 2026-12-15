@@ -30,6 +30,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 @SpringBootTest
@@ -99,9 +100,11 @@ class PortfolioShareIntegrationTests {
 
         mockMvc.perform(get(accessPath))
                 .andExpect(status().isOk())
+                .andExpect(header().string("Cache-Control", org.hamcrest.Matchers.containsString("no-store")))
+                .andExpect(header().string("Referrer-Policy", "no-referrer"))
                 .andExpect(jsonPath("$.includesValues").value(false))
                 .andExpect(jsonPath("$.assets[0].tickerSymbol").value("ABC"))
-                .andExpect(jsonPath("$.assets[0].quantity").value(4))
+                .andExpect(jsonPath("$.assets[0].quantity").doesNotExist())
                 .andExpect(jsonPath("$.assets[0].unitPrice").doesNotExist())
                 .andExpect(jsonPath("$.portfolioId").doesNotExist())
                 .andExpect(jsonPath("$.assets[0].tickerFields").doesNotExist());

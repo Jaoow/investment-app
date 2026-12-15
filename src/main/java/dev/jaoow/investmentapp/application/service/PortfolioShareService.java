@@ -120,18 +120,21 @@ public class PortfolioShareService {
         response.setExpiresAt(share.getExpiresAt());
         response.setIncludesValues(share.isIncludeValues());
         response.setAssets(positions.stream()
-                .map(position -> toSharedAsset(position, quotes.get(position.getTickerSymbol())))
+                .map(position -> toSharedAsset(position, quotes.get(position.getTickerSymbol()), share.isIncludeValues()))
                 .toList());
         return response;
     }
 
     private SharedPortfolioSnapshotResponse.SharedAssetResponse toSharedAsset(
             AssetConsolidation position,
-            MarketQuote quote) {
+            MarketQuote quote,
+            boolean includeValues) {
         SharedPortfolioSnapshotResponse.SharedAssetResponse response =
                 new SharedPortfolioSnapshotResponse.SharedAssetResponse();
         response.setTickerSymbol(position.getTickerSymbol());
-        response.setQuantity(position.getTotalQuantity());
+        if (includeValues) {
+            response.setQuantity(position.getTotalQuantity());
+        }
         if (quote != null) {
             response.setUnitPrice(quote.price());
             response.setMarketValue(position.getTotalQuantity().multiply(quote.price()));

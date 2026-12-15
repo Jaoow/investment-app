@@ -112,7 +112,7 @@ public class B3ExcelNegotiationParser implements B3NegotiationFileParser {
             throw new B3ImportException("No valid negotiation items were found in the spreadsheet.");
         }
 
-        log.info("B3 Excel parser extracted {} negotiation items from '{}'", items.size(), file.getOriginalFilename());
+        log.info("B3 Excel parser extracted {} negotiation items", items.size());
 
         return B3NegotiationSnapshotDto.builder()
                 .fileName(file.getOriginalFilename())

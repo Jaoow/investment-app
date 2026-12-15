@@ -2,6 +2,8 @@ package dev.jaoow.investmentapp.infrastructure.web;
 
 import dev.jaoow.investmentapp.application.dto.response.SharedPortfolioSnapshotResponse;
 import dev.jaoow.investmentapp.application.service.PortfolioShareService;
+import org.springframework.http.CacheControl;
+import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
 @RestController
@@ -15,7 +17,10 @@ public class PublicPortfolioShareController {
     }
 
     @GetMapping("/{token}")
-    public SharedPortfolioSnapshotResponse readSnapshot(@PathVariable String token) {
-        return shareService.readPublicSnapshot(token);
+    public ResponseEntity<SharedPortfolioSnapshotResponse> readSnapshot(@PathVariable String token) {
+        return ResponseEntity.ok()
+                .cacheControl(CacheControl.noStore())
+                .header("Referrer-Policy", "no-referrer")
+                .body(shareService.readPublicSnapshot(token));
     }
 }
