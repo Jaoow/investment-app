@@ -35,14 +35,14 @@ public class SecurityConfig {
         http.csrf(AbstractHttpConfigurer::disable)
                 .cors(Customizer.withDefaults())
                 .authorizeHttpRequests(auth ->
-                        auth.requestMatchers("/auth/login", "/auth/register", "/auth/refresh").permitAll()
+                        auth.requestMatchers("/auth/login", "/auth/register", "/auth/refresh", "/auth/logout").permitAll()
                                 .requestMatchers(HttpMethod.POST, "/auth/assign-role").hasRole("ADMIN")
                                 .requestMatchers(PUBLIC_ENDPOINTS).permitAll()
                                 .requestMatchers("/public/portfolio-shares/**").permitAll()
                                 .anyRequest().authenticated())
                 .exceptionHandling(exception -> exception.authenticationEntryPoint(jwtAuthEntryPoint))
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
-                .logout(logout -> logout.logoutUrl("/auth/logout"))
+                .logout(AbstractHttpConfigurer::disable)
         ;
 
         http.addFilterBefore(jwtRequestFilter, UsernamePasswordAuthenticationFilter.class);

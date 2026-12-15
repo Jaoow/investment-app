@@ -13,6 +13,7 @@ import javax.crypto.SecretKey;
 import java.util.Date;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.UUID;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
@@ -37,22 +38,38 @@ public class JwtService {
         return claimsResolver.apply(claims);
     }
 
-    public String generateToken(UserDetails userDetails) {
+    public String generateToken(UserDetails userDetails, UUID sessionId) {
         String authorities = userDetails.getAuthorities().stream()
                 .map(GrantedAuthority::getAuthority)
                 .collect(Collectors.joining(","));
 
         Map<String, Object> claims = new HashMap<>();
         claims.put("roles", authorities);
+        claims.put("sessionId", sessionId.toString());
         return generateToken(claims, userDetails);
     }
 
-    public String generateRefreshToken(UserDetails userDetails) {
-        return buildToken(Map.of("tokenType", "refresh"), userDetails, refreshExpiration);
+    public String generateRefreshToken(UserDetails userDetails, UUID sessionId) {
+        return buildToken(
+                Map.of(
+                        "tokenType", "refresh",
+                        "sessionId", sessionId.toString(),
+                        "tokenId", UUID.randomUUID().toString()),
+                userDetails,
+                refreshExpiration);
     }
 
     public boolean isRefreshToken(String token) {
         return "refresh".equals(extractClaim(token, claims -> claims.get("tokenType", String.class)));
+    }
+
+    public UUID extractSessionId(String token) {
+        String sessionId = extractClaim(token, claims -> claims.get("sessionId", String.class));
+        return sessionId == null ? null : UUID.fromString(sessionId);
+    }
+
+    public long getRefreshExpirationMillis() {
+        return refreshExpiration;
     }
 
     public String generateToken(Map<String, Object> extraClaims, UserDetails userDetails) {

@@ -8,6 +8,7 @@ import dev.jaoow.investmentapp.application.dto.response.UserResponse;
 import dev.jaoow.investmentapp.application.service.user.AuthService;
 import dev.jaoow.investmentapp.application.service.user.UserService;
 import jakarta.validation.Valid;
+import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.*;
 
 import java.security.Principal;
@@ -32,6 +33,12 @@ public class AuthController {
     @PostMapping("/refresh")
     public UserLoginResponse refresh(@Valid @RequestBody RefreshTokenRequest request) {
         return authService.refresh(request.refreshToken());
+    }
+
+    @PostMapping("/logout")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void logout(@Valid @RequestBody RefreshTokenRequest request) {
+        authService.logout(request.refreshToken());
     }
 
     @GetMapping("/me")

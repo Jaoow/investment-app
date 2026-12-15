@@ -1,6 +1,7 @@
 package dev.jaoow.investmentapp.infrastructure.security;
 
 import dev.jaoow.investmentapp.application.service.user.UserService;
+import dev.jaoow.investmentapp.domain.repository.user.AuthSessionRepository;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
@@ -15,6 +16,8 @@ import org.springframework.web.filter.OncePerRequestFilter;
 import org.springframework.web.servlet.HandlerExceptionResolver;
 
 import java.io.IOException;
+import java.time.Instant;
+import java.util.UUID;
 
 @Component
 public class JwtRequestFilter extends OncePerRequestFilter {
@@ -22,11 +25,14 @@ public class JwtRequestFilter extends OncePerRequestFilter {
     private final JwtService jwtService;
     private final HandlerExceptionResolver handlerExceptionResolver;
     private final UserService userService;
+    private final AuthSessionRepository authSessionRepository;
 
-    public JwtRequestFilter(JwtService jwtService, HandlerExceptionResolver handlerExceptionResolver, UserService userService) {
+    public JwtRequestFilter(JwtService jwtService, HandlerExceptionResolver handlerExceptionResolver, UserService userService,
+                            AuthSessionRepository authSessionRepository) {
         this.jwtService = jwtService;
         this.handlerExceptionResolver = handlerExceptionResolver;
         this.userService = userService;
+        this.authSessionRepository = authSessionRepository;
     }
 
     @Override
@@ -48,8 +54,11 @@ public class JwtRequestFilter extends OncePerRequestFilter {
 
     private void processAuthentication(HttpServletRequest request, String jwt, String userEmail) {
         UserDetails userDetails = userService.loadUserByUsername(userEmail);
+        UUID sessionId = jwtService.extractSessionId(jwt);
 
-        if (jwtService.isTokenValid(jwt, userDetails)) {
+        if (sessionId != null
+                && jwtService.isTokenValid(jwt, userDetails)
+                && authSessionRepository.existsByIdAndRevokedAtIsNullAndExpiresAtAfter(sessionId, Instant.now())) {
             UsernamePasswordAuthenticationToken authToken = new UsernamePasswordAuthenticationToken(
                     userDetails, null, userDetails.getAuthorities()
             );
