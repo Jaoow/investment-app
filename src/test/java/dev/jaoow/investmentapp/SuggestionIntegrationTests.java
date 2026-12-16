@@ -214,7 +214,7 @@ class SuggestionIntegrationTests {
 
     @Test
     @WithMockUser(username = "suggestion-owner@example.com", roles = "USER")
-    void redistributesUnusedCashAfterRebalancingAndExplainsBothPhases() throws Exception {
+    void redistributesUnusedCashAfterRebalancingWithoutAddingARebalancingReason() throws Exception {
         configureTwoAssets("50", "50", "60", "50");
         mockQuotes("60", "0", "50", "0");
         mockMvc.perform(post("/v1/portfolio/{id}/recommendations/calculate", portfolioId)
@@ -224,7 +224,8 @@ class SuggestionIntegrationTests {
                 .andExpect(jsonPath("$.recommendations[0].ticker").value("XYZ"))
                 .andExpect(jsonPath("$.recommendations[0].suggestedAmount").value(100))
                 .andExpect(jsonPath("$.recommendations[0].explanation").value(
-                        org.hamcrest.Matchers.hasItem(org.hamcrest.Matchers.containsString("Rebalanceamento: 50"))))
+                        org.hamcrest.Matchers.not(org.hamcrest.Matchers.hasItem(
+                                org.hamcrest.Matchers.containsString("Rebalanceamento:")))))
                 .andExpect(jsonPath("$.recommendations[0].explanation").value(
                         org.hamcrest.Matchers.hasItem(org.hamcrest.Matchers.containsString("Redistribuição do saldo: 50"))))
                 .andExpect(jsonPath("$.remainingAmount").value(0));

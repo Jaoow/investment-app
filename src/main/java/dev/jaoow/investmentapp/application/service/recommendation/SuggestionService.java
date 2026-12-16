@@ -327,9 +327,6 @@ public class SuggestionService {
         item.setTargetPercentage(candidate.targetPercentage().setScale(2, RoundingMode.HALF_UP));
         item.setProjectedGapPercentage(candidate.projectedGapPercentage());
         List<String> reasons = new ArrayList<>(candidate.reasons());
-        if (rebalancedValue.signum() > 0) {
-            reasons.add("Rebalanceamento: " + rebalancedValue.toPlainString() + " " + quote.currency() + ".");
-        }
         BigDecimal residualValue = allocation.estimatedValue().subtract(rebalancedValue);
         if (residualValue.signum() > 0) {
             reasons.add("Redistribuição do saldo: " + residualValue.toPlainString() + " " + quote.currency() + ".");

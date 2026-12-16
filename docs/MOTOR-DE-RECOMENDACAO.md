@@ -48,7 +48,7 @@ parcela do candidato = orçamento atribuído à classe × gap do candidato / som
 
 Se a parcela de uma classe atingir seu limite compartilhado ou a soma dos gaps de seus ativos, ela é limitada e o excedente é redistribuído entre as demais classes. Dentro de cada classe, o orçamento é repartido proporcionalmente aos gaps individuais. O motor arredonda as quantidades para baixo, em unidades inteiras, e oferece o saldo restante aos candidatos, ainda respeitando os limites de rebalanceamento.
 
-Em seguida, o saldo que sobrar é distribuído proporcionalmente às metas ajustadas dos candidatos que podem ser comprados. O valor que não couber nessas parcelas é oferecido aos candidatos por ordem de prioridade, sem ultrapassar o aporte. Nessa segunda fase, compras podem ultrapassar o gap do ativo e o limite da classe. A justificativa informa os valores destinados ao rebalanceamento e à redistribuição.
+Em seguida, o saldo que sobrar é distribuído proporcionalmente às metas ajustadas dos candidatos que podem ser comprados. O valor que não couber nessas parcelas é oferecido aos candidatos por ordem de prioridade, sem ultrapassar o aporte. Nessa segunda fase, compras podem ultrapassar o gap do ativo e o limite da classe. A justificativa informa o valor destinado à redistribuição.
 
 O saldo residual é o aporte menos o valor distribuído. Pode sobrar quando não há candidatos elegíveis ou quando não é possível comprar outra unidade inteira. Trata-se de uma regra simples, **não de um otimizador global**: outras combinações de cotas poderiam usar mais dinheiro ou produzir menor desvio. As compras da primeira fase não são revistas.
 
