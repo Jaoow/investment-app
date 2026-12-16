@@ -133,14 +133,17 @@ class SuggestionIntegrationTests {
 
     @Test
     @WithMockUser(username = "suggestion-owner@example.com", roles = "USER")
-    void rejectsNonPositiveQuotesInsteadOfCalculatingWithInvalidValues() throws Exception {
+    void excludesAnUnheldAssetWithANonPositiveQuote() throws Exception {
         Instant now = Instant.now();
         given(marketQuoteProvider.getQuote("ABC")).willReturn(new MarketQuote(
                 "ABC", "ABC", BigDecimal.ZERO, "BRL", BigDecimal.ZERO, now, now, "test"));
         mockMvc.perform(post("/v1/portfolio/{id}/recommendations/calculate", portfolioId)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"investmentAmount\":100}"))
-                .andExpect(status().isServiceUnavailable());
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.recommendations").isEmpty())
+                .andExpect(jsonPath("$.excludedAssets[0].reason").value(
+                        org.hamcrest.Matchers.containsString("Cotação indisponível")));
     }
 
     @Test
@@ -211,6 +214,45 @@ class SuggestionIntegrationTests {
 
     @Test
     @WithMockUser(username = "suggestion-owner@example.com", roles = "USER")
+    void redistributesUnusedCashAfterRebalancingAndExplainsBothPhases() throws Exception {
+        configureTwoAssets("50", "50", "60", "50");
+        mockQuotes("60", "0", "50", "0");
+        mockMvc.perform(post("/v1/portfolio/{id}/recommendations/calculate", portfolioId)
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"investmentAmount\":100}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.recommendations.length()").value(1))
+                .andExpect(jsonPath("$.recommendations[0].ticker").value("XYZ"))
+                .andExpect(jsonPath("$.recommendations[0].suggestedAmount").value(100))
+                .andExpect(jsonPath("$.recommendations[0].explanation").value(
+                        org.hamcrest.Matchers.hasItem(org.hamcrest.Matchers.containsString("Rebalanceamento: 50"))))
+                .andExpect(jsonPath("$.recommendations[0].explanation").value(
+                        org.hamcrest.Matchers.hasItem(org.hamcrest.Matchers.containsString("Redistribuição do saldo: 50"))))
+                .andExpect(jsonPath("$.remainingAmount").value(0));
+    }
+
+    @Test
+    @WithMockUser(username = "suggestion-owner@example.com", roles = "USER")
+    void investsResidualEvenWhenTheOnlyPurchasableAssetHasNoGap() throws Exception {
+        configureTwoAssets("60", "40", "10", "9");
+        mockQuotes("10", "0", "10", "0");
+        mockMvc.perform(post("/v1/portfolio/{id}/movement", portfolioId)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"tickerSymbol\":\"ABC\",\"quantity\":100,\"price\":10,\"type\":\"BUY\",\"date\":\"2020-01-01\"}"))
+                .andExpect(status().isCreated());
+        mockMvc.perform(post("/v1/portfolio/{id}/recommendations/calculate", portfolioId)
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"investmentAmount\":100}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.recommendations.length()").value(1))
+                .andExpect(jsonPath("$.recommendations[0].ticker").value("ABC"))
+                .andExpect(jsonPath("$.recommendations[0].suggestedAmount").value(100))
+                .andExpect(jsonPath("$.recommendations[0].score").value(0))
+                .andExpect(jsonPath("$.recommendations[0].explanation").value(
+                        org.hamcrest.Matchers.hasItem(org.hamcrest.Matchers.containsString("Redistribuição do saldo: 100"))))
+                .andExpect(jsonPath("$.remainingAmount").value(0));
+    }
+
+    @Test
+    @WithMockUser(username = "suggestion-owner@example.com", roles = "USER")
     void excludesAnAssetAboveItsCeilingEvenWithTheLargestGap() throws Exception {
         configureTwoAssets("60", "40", "9", "100");
         mockQuotes("10", "-20", "10", "20");
@@ -252,7 +294,7 @@ class SuggestionIntegrationTests {
 
     @Test
     @WithMockUser(username = "suggestion-owner@example.com", roles = "USER")
-    void ignoresUntargetedPositionsInTheEligibleUniverse() throws Exception {
+    void countsUntargetedPositionsInTheClassAndPortfolio() throws Exception {
         Ticker otherClass = new Ticker();
         otherClass.setSymbol("XYZ");
         otherClass.setCategory(AssetCategory.REAL_ESTATE_FUNDS);
@@ -284,11 +326,9 @@ class SuggestionIntegrationTests {
         mockMvc.perform(post("/v1/portfolio/{id}/recommendations/calculate", portfolioId)
                         .contentType(MediaType.APPLICATION_JSON).content("{\"investmentAmount\":100}"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.recommendations.length()").value(2))
-                .andExpect(jsonPath("$.recommendations[0].ticker").value("ABC"))
-                .andExpect(jsonPath("$.recommendations[0].suggestedAmount").value(50))
-                .andExpect(jsonPath("$.recommendations[1].ticker").value("XYZ"))
-                .andExpect(jsonPath("$.recommendations[1].suggestedAmount").value(50));
+                .andExpect(jsonPath("$.recommendations.length()").value(1))
+                .andExpect(jsonPath("$.recommendations[0].ticker").value("XYZ"))
+                .andExpect(jsonPath("$.recommendations[0].suggestedAmount").value(100));
     }
 
     @Test
@@ -497,7 +537,7 @@ class SuggestionIntegrationTests {
 
     @Test
     @WithMockUser(username = "suggestion-owner@example.com", roles = "USER")
-    void blocksSuggestionsWhenMarketQuoteIsStale() throws Exception {
+    void excludesAnUnheldAssetWhenItsMarketQuoteIsStale() throws Exception {
         Instant old = Instant.now().minusSeconds(3600);
         given(marketQuoteProvider.getQuote("ABC")).willReturn(new MarketQuote(
                 "ABC",
@@ -513,6 +553,44 @@ class SuggestionIntegrationTests {
         mockMvc.perform(post("/v1/portfolio/{id}/suggestions", portfolioId)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"amount\":150.00,\"currency\":\"BRL\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items").isEmpty())
+                .andExpect(jsonPath("$.excludedAssets[0].reason").value(
+                        org.hamcrest.Matchers.containsString("Cotação indisponível")));
+    }
+
+    @Test
+    @WithMockUser(username = "suggestion-owner@example.com", roles = "USER")
+    void continuesWithOtherUnheldAssetsWhenOneQuoteIsStale() throws Exception {
+        configureTwoAssets("50", "50", "100", "100");
+        mockQuotes("10", "0", "10", "0");
+        Instant old = Instant.now().minusSeconds(3600);
+        given(marketQuoteProvider.getQuote("ABC")).willReturn(new MarketQuote(
+                "ABC", "ABC", BigDecimal.TEN, "BRL", BigDecimal.ZERO, old, old, "test"));
+        mockMvc.perform(post("/v1/portfolio/{id}/recommendations/calculate", portfolioId)
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"investmentAmount\":100}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.recommendations.length()").value(1))
+                .andExpect(jsonPath("$.recommendations[0].ticker").value("XYZ"))
+                .andExpect(jsonPath("$.recommendations[0].suggestedAmount").value(100))
+                .andExpect(jsonPath("$.excludedAssets[0].tickerSymbol").value("ABC"));
+    }
+
+    @Test
+    @WithMockUser(username = "suggestion-owner@example.com", roles = "USER")
+    void blocksSimulationWhenAFormerlyHeldDisabledAssetHasAStaleQuote() throws Exception {
+        mockMvc.perform(post("/v1/portfolio/{id}/movement", portfolioId)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"tickerSymbol\":\"ABC\",\"quantity\":1,\"price\":88,\"type\":\"BUY\",\"date\":\"2020-01-01\"}"))
+                .andExpect(status().isCreated());
+        mockMvc.perform(put("/v1/portfolio/{id}/contribution-eligibility", portfolioId)
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"assets\":{\"ABC\":false}}"))
+                .andExpect(status().isOk());
+        Instant old = Instant.now().minusSeconds(3600);
+        given(marketQuoteProvider.getQuote("ABC")).willReturn(new MarketQuote(
+                "ABC", "ABC", new BigDecimal("88"), "BRL", BigDecimal.ZERO, old, old, "test"));
+        mockMvc.perform(post("/v1/portfolio/{id}/recommendations/calculate", portfolioId)
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"investmentAmount\":100}"))
                 .andExpect(status().isServiceUnavailable());
     }
 

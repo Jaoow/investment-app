@@ -56,6 +56,40 @@ public class RecommendationAllocator {
                 .toList();
     }
 
+    public List<RecommendationAllocation> allocateResidual(BigDecimal amount, List<PurchaseCandidate> candidates,
+                                                            List<RecommendationAllocation> rebalanced) {
+        Map<String, MutableAllocation> allocations = new LinkedHashMap<>();
+        for (PurchaseCandidate candidate : candidates) {
+            allocations.put(candidate.tickerSymbol(), new MutableAllocation(candidate));
+        }
+        BigDecimal remaining = amount;
+        for (RecommendationAllocation allocation : rebalanced) {
+            allocations.get(allocation.candidate().tickerSymbol()).add(allocation.quantity());
+            remaining = remaining.subtract(allocation.estimatedValue());
+        }
+        BigDecimal budget = remaining;
+        BigDecimal targets = candidates.stream().map(PurchaseCandidate::targetPercentage)
+                .reduce(BigDecimal.ZERO, BigDecimal::add);
+        if (targets.signum() > 0) {
+            for (MutableAllocation entry : allocations.values()) {
+                BigDecimal share = budget.multiply(entry.candidate.targetPercentage())
+                        .divide(targets, 12, RoundingMode.DOWN).min(remaining);
+                BigDecimal quantity = integerUnits(share, entry.candidate.price());
+                entry.add(quantity);
+                remaining = remaining.subtract(quantity.multiply(entry.candidate.price()));
+            }
+        }
+        for (MutableAllocation entry : allocations.values()) {
+            BigDecimal quantity = integerUnits(remaining, entry.candidate.price());
+            entry.add(quantity);
+            remaining = remaining.subtract(quantity.multiply(entry.candidate.price()));
+        }
+        return allocations.values().stream()
+                .filter(entry -> entry.quantity.signum() > 0)
+                .map(entry -> new RecommendationAllocation(entry.candidate, entry.quantity, entry.allocatedValue))
+                .toList();
+    }
+
     private void distributeGroupBudgets(BigDecimal amount, List<MutableGroup> active) {
         BigDecimal remaining = amount;
         while (!active.isEmpty() && remaining.signum() > 0) {
