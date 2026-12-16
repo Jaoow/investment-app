@@ -21,8 +21,14 @@ import org.springframework.data.web.PagedModel;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.data.jpa.domain.Specification;
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.criteria.Predicate;
 
+import java.math.BigDecimal;
 import java.security.Principal;
+import java.time.LocalDate;
+import java.util.ArrayList;
 import java.util.List;
 
 @Service
@@ -33,27 +39,70 @@ public class AssetMovementService {
     private final TickerRepository tickerRepository;
     private final ModelMapper modelMapper;
     private final PositionLedger ledger;
+    private final EntityManager entityManager;
 
     public AssetMovementService(AssetMovementRepository assetMovementRepository,
                                 PortfolioRepository portfolioRepository,
                                 TickerRepository tickerRepository,
-                                ModelMapper modelMapper, PositionLedger ledger) {
+                                ModelMapper modelMapper, PositionLedger ledger, EntityManager entityManager) {
         this.assetMovementRepository = assetMovementRepository;
         this.portfolioRepository = portfolioRepository;
         this.tickerRepository = tickerRepository;
         this.modelMapper = modelMapper;
         this.ledger = ledger;
+        this.entityManager = entityManager;
     }
 
     @Transactional(readOnly = true)
-    public PagedModel<AssetMovementResponse> getAllByPortfolio(Long portfolioId, Principal principal, Pageable pageable) {
-
-        String userEmail = principal.getName();
-        Portfolio portfolio = portfolioRepository.findByIdAndUserEmail(portfolioId, userEmail)
-                .orElseThrow(() -> new PortfolioNotFoundException(portfolioId));
-
-        return new PagedModel<>(assetMovementRepository.findAllByPortfolio(portfolio, pageable)
+    public PagedModel<AssetMovementResponse> getAllByPortfolio(Long portfolioId, Principal principal, Pageable pageable,
+                                                               String search, MovementType type, LocalDate from, LocalDate to) {
+        Portfolio portfolio = ownedPortfolio(portfolioId, principal);
+        return new PagedModel<>(assetMovementRepository.findAll(filters(portfolio, search, type, from, to), pageable)
                 .map(movement -> modelMapper.map(movement, AssetMovementResponse.class)));
+    }
+
+    public record MovementSummary(long count, BigDecimal purchases, BigDecimal sales) {}
+
+    @Transactional(readOnly = true)
+    public MovementSummary summarize(Long portfolioId, Principal principal, String search, MovementType type,
+                                     LocalDate from, LocalDate to) {
+        Portfolio portfolio = ownedPortfolio(portfolioId, principal);
+        var cb = entityManager.getCriteriaBuilder();
+        var query = cb.createTupleQuery();
+        var root = query.from(AssetMovement.class);
+        var gross = cb.prod(root.<BigDecimal>get("quantity"), root.<BigDecimal>get("price"));
+        var purchases = cb.<BigDecimal>selectCase().when(cb.equal(root.get("type"), MovementType.BUY), gross)
+                .otherwise(BigDecimal.ZERO);
+        var sales = cb.<BigDecimal>selectCase().when(cb.equal(root.get("type"), MovementType.SELL), gross)
+                .otherwise(BigDecimal.ZERO);
+        query.multiselect(cb.count(root), cb.sum(purchases), cb.sum(sales))
+                .where(filters(portfolio, search, type, from, to).toPredicate(root, query, cb));
+        var result = entityManager.createQuery(query).getSingleResult();
+        return new MovementSummary(result.get(0, Long.class),
+                result.get(1, BigDecimal.class) == null ? BigDecimal.ZERO : result.get(1, BigDecimal.class),
+                result.get(2, BigDecimal.class) == null ? BigDecimal.ZERO : result.get(2, BigDecimal.class));
+    }
+
+    private Portfolio ownedPortfolio(Long portfolioId, Principal principal) {
+        return portfolioRepository.findByIdAndUserEmail(portfolioId, principal.getName())
+                .orElseThrow(() -> new PortfolioNotFoundException(portfolioId));
+    }
+
+    private Specification<AssetMovement> filters(Portfolio portfolio, String search, MovementType type,
+                                                  LocalDate from, LocalDate to) {
+        return (root, query, cb) -> {
+            List<Predicate> predicates = new ArrayList<>();
+            predicates.add(cb.equal(root.get("portfolio"), portfolio));
+            if (search != null && !search.isBlank()) {
+                String escaped = search.trim().toUpperCase(java.util.Locale.ROOT)
+                        .replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_");
+                predicates.add(cb.like(cb.upper(root.get("tickerSymbol")), "%" + escaped + "%", '\\'));
+            }
+            if (type != null) predicates.add(cb.equal(root.get("type"), type));
+            if (from != null) predicates.add(cb.greaterThanOrEqualTo(root.get("date"), from));
+            if (to != null) predicates.add(cb.lessThanOrEqualTo(root.get("date"), to));
+            return cb.and(predicates.toArray(Predicate[]::new));
+        };
     }
 
     @Transactional

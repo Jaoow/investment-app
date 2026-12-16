@@ -223,6 +223,11 @@ key in frontend environment variables.
   `GET .../movement?page=0&size=25&sort=date,desc&sort=id,desc`.
   Page numbers are zero-based. Offset pages are deterministic for an unchanged
   dataset, not a snapshot across concurrent writes.
+  Optional `search` (ticker substring), `type` (`BUY`, `SELL` or
+  `POSITION_ADJUSTMENT`), `from` and `to` (inclusive ISO dates) filter the
+  history. `GET .../movement/summary` accepts the same filters and returns the
+  count and gross purchase/sale totals, excluding operation costs and adjustments
+  from those monetary totals.
   The internal movement template is available at
   `GET /v1/portfolio/{portfolioId}/movement/import-template?type=movements` and
   is imported with `POST .../movement/import`. A current-position template,

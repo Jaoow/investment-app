@@ -5,10 +5,11 @@ import dev.jaoow.investmentapp.domain.entity.Portfolio;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
 import org.springframework.stereotype.Repository;
 
 @Repository
-public interface AssetMovementRepository extends JpaRepository<AssetMovement, Long> {
+public interface AssetMovementRepository extends JpaRepository<AssetMovement, Long>, JpaSpecificationExecutor<AssetMovement> {
 
     Page<AssetMovement> findAllByPortfolio(Portfolio portfolio, Pageable pageable);
 

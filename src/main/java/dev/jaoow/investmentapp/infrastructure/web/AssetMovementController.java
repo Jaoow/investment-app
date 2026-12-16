@@ -16,7 +16,9 @@ import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.security.Principal;
+import java.time.LocalDate;
 import java.util.List;
+import dev.jaoow.investmentapp.domain.model.MovementType;
 
 @RestController
 @RequestMapping("/v1/portfolio/{portfolioId}/movement")
@@ -38,8 +40,17 @@ public class AssetMovementController {
     }
 
     @GetMapping
-    public PagedModel<AssetMovementResponse> getAllAssetMovements(@PathVariable Long portfolioId, Principal principal, Pageable pageable) {
-        return assetMovementService.getAllByPortfolio(portfolioId, principal, pageable);
+    public PagedModel<AssetMovementResponse> getAllAssetMovements(@PathVariable Long portfolioId, Principal principal, Pageable pageable,
+            @RequestParam(required = false) String search, @RequestParam(required = false) MovementType type,
+            @RequestParam(required = false) LocalDate from, @RequestParam(required = false) LocalDate to) {
+        return assetMovementService.getAllByPortfolio(portfolioId, principal, pageable, search, type, from, to);
+    }
+
+    @GetMapping("/summary")
+    public AssetMovementService.MovementSummary getSummary(@PathVariable Long portfolioId, Principal principal,
+            @RequestParam(required = false) String search, @RequestParam(required = false) MovementType type,
+            @RequestParam(required = false) LocalDate from, @RequestParam(required = false) LocalDate to) {
+        return assetMovementService.summarize(portfolioId, principal, search, type, from, to);
     }
 
     @PostMapping
