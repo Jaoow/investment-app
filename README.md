@@ -2,6 +2,8 @@
 
 Investize is a Spring Boot REST API for tracking investment portfolios and simulating whole-unit contributions. The React web frontend is maintained separately.
 
+The [contribution recommendation engine](docs/MOTOR-DE-RECOMENDACAO.md) is documented in Portuguese, including its scoring and allocation rules.
+
 ## Engineering review
 
 The [engineering audit and improvement roadmap](docs/AUDITORIA-ENGENHARIA-2026-10-27.md)
