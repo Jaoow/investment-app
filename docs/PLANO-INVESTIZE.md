@@ -164,6 +164,8 @@
 
 #### Sinais e pontuação inicial
 
+> **Histórico, substituído.** O motor atual não usa pontuação, pesos nem queda diária: ordena só pelo gap projetado, usa o teto como filtro e nunca ultrapassa metas. Veja [MOTOR-DE-RECOMENDACAO.md](MOTOR-DE-RECOMENDACAO.md).
+
 Normalizar sinais em `[0,1]`:
 
 - **Abaixo do teto** `T = clamp(((ceiling - price) / ceiling) / 0.30, 0, 1)`. Se preço acima do teto ou teto ausente, o ativo é inelegível no MVP (não somente score zero).

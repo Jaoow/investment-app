@@ -147,10 +147,11 @@ Aportes
 | Ativo | Elegivel | Cotacao | Teto    | [Gerar sugestao]              |
 | Status do teto                       | Fonte e horario da cotacao    |
 +--------------------------------------+-------------------------------+
-| Valor informado | Alocado | Residual                                 |
-| Ranking: score, sinal, valor, unidades, justificativa                    |
-| Tabela completa de recomendacoes                                        |
-| Carteira atual x projetada: unavailable until API response support       |
+| Valor informado | Alocado | Residual (com motivo)                    |
+| Sugestao em ordem de gap: ordem (1o, 2o...), gap projetado em p.p.,     |
+| valor, unidades, justificativa (sem nota, estrelas ou prioridade)       |
+| Impacto: atual x projetado x meta por classe                            |
+| Desvio das metas: X -> Y p.p. (aviso se Y > X; estado p/ metas parciais)|
 | [Revisar simulacao; nao envia ordem]                                    |
 ```
 
@@ -161,15 +162,18 @@ Aportes
 [Elegibilidade por ativo / teto]
 [Valor do aporte]
 [Gerar sugestao]
-[Informado] [Alocado] [Residual]
-[Cards de recomendacao ordenados por score]
+[Informado] [Alocado] [Residual + motivo]
+[Cards de recomendacao em ordem de gap projetado]
+[Impacto por classe + Desvio das metas X -> Y p.p.]
 [Revisar simulacao]
 ```
 
-The API currently supports per-asset ceiling configuration and an informational
-contribution simulation. Class-level eligibility and a post-contribution
-portfolio projection require explicit API support; do not imply that review
-executes an order or mutates holdings.
+The contribution simulation is informational. The projected comparison and the
+goal deviation use the original class targets and count residual cash in the
+projected total; with "Ocultar valores", money, quantities and deviation points
+are masked. Do not imply that review executes an order or mutates holdings.
+The ordering and distribution rules are described in
+[MOTOR-DE-RECOMENDACAO.md](MOTOR-DE-RECOMENDACAO.md).
 
 ## Component structure
 
@@ -180,11 +184,11 @@ AppShell
   AllocationChart
   PortfolioChart (requires historical portfolio API)
   AssetTable (search, class filter, sort, pagination)
-  RecommendationCard
-  ScoreBadge
+  RecommendationCard (order marker + projected gap; no score badge)
   AllocationProgress
   ContributionSimulator
-  PortfolioComparison (requires projected summary API)
+  PortfolioComparison
+  GoalDeviationSummary
 ```
 
 Keep display components independent from fetching. Route pages own query and
