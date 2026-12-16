@@ -170,6 +170,132 @@ class RecommendationAllocatorTests {
         return result.allocations().stream().map(a -> a.candidate().tickerSymbol()).toList();
     }
 
+    static java.util.stream.IntStream seeds() {
+        return java.util.stream.IntStream.rangeClosed(1, 60);
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest(name = "seed {0}")
+    @org.junit.jupiter.params.provider.MethodSource("seeds")
+    void respectsCashUnitsCeilingGapAndClassLimits(int seed) {
+        Scenario scenario = Scenario.random(seed, false);
+        AllocationResult result = allocator.allocate(scenario.amount, scenario.candidates, scenario.headroom,
+                RecommendationOrder.withTolerance(new BigDecimal("0.10"), scenario.projectedTotal));
+
+        BigDecimal total = totalValue(result);
+        org.junit.jupiter.api.Assertions.assertTrue(total.compareTo(scenario.amount) <= 0, "total <= amount");
+        org.junit.jupiter.api.Assertions.assertEquals(0, result.remainingAmount().compareTo(scenario.amount.subtract(total)));
+        org.junit.jupiter.api.Assertions.assertTrue(result.remainingAmount().signum() >= 0, "residual >= 0");
+        Map<AssetCategory, BigDecimal> perClass = new java.util.EnumMap<>(AssetCategory.class);
+        for (RecommendationAllocation allocation : result.allocations()) {
+            PurchaseCandidate candidate = allocation.candidate();
+            BigDecimal quantity = allocation.quantity();
+            org.junit.jupiter.api.Assertions.assertTrue(quantity.signum() > 0 && quantity.stripTrailingZeros().scale() <= 0,
+                    "positive whole units for " + candidate.tickerSymbol());
+            org.junit.jupiter.api.Assertions.assertTrue(candidate.price().compareTo(candidate.ceiling()) <= 0, "price <= ceiling");
+            org.junit.jupiter.api.Assertions.assertEquals(0,
+                    allocation.estimatedValue().compareTo(quantity.multiply(candidate.price())));
+            org.junit.jupiter.api.Assertions.assertEquals(0, allocation.estimatedValue()
+                    .compareTo(allocation.rebalancingValue().add(allocation.redistributedValue())));
+            org.junit.jupiter.api.Assertions.assertTrue(allocation.estimatedValue().compareTo(candidate.targetGapAmount()) <= 0,
+                    "value <= gap for " + candidate.tickerSymbol());
+            perClass.merge(candidate.category(), allocation.estimatedValue(), BigDecimal::add);
+        }
+        perClass.forEach((category, value) -> org.junit.jupiter.api.Assertions.assertTrue(
+                value.compareTo(scenario.headroom.get(category)) <= 0, "class limit " + category));
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest(name = "seed {0}")
+    @org.junit.jupiter.params.provider.MethodSource("seeds")
+    void ignoresDailyChangeAndDiscountOutsideBandTiesAndIsDeterministic(int seed) {
+        Scenario scenario = Scenario.random(seed, false);
+        // Tolerance 0: exact gaps are distinct, so the discount never decides the order.
+        java.util.Comparator<PurchaseCandidate> order = RecommendationOrder.withTolerance(BigDecimal.ZERO, scenario.projectedTotal);
+        AllocationResult baseline = allocator.allocate(scenario.amount, scenario.candidates, scenario.headroom, order);
+        AllocationResult again = allocator.allocate(scenario.amount, new java.util.ArrayList<>(scenario.candidates),
+                scenario.headroom, order);
+        org.junit.jupiter.api.Assertions.assertEquals(summary(baseline), summary(again));
+
+        List<PurchaseCandidate> changed = new java.util.ArrayList<>();
+        for (int index = 0; index < scenario.candidates.size(); index++) {
+            PurchaseCandidate c = scenario.candidates.get(index);
+            BigDecimal ceiling = c.ceiling().multiply(BigDecimal.ONE.add(BigDecimal.valueOf(index, 1)));
+            BigDecimal discount = ceiling.subtract(c.price()).multiply(BigDecimal.valueOf(100))
+                    .divide(ceiling, 16, java.math.RoundingMode.HALF_UP);
+            changed.add(new PurchaseCandidate(c.tickerSymbol(), c.category(), c.price(), ceiling,
+                    c.currentPercentage(), c.targetPercentage(), discount,
+                    BigDecimal.valueOf(-7L * (index + 1)), c.targetGapAmount(), c.projectedGapPercentage(), c.reasons()));
+        }
+        java.util.Collections.reverse(changed);
+        org.junit.jupiter.api.Assertions.assertEquals(summary(baseline),
+                summary(allocator.allocate(scenario.amount, changed, scenario.headroom, order)));
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest(name = "seed {0}")
+    @org.junit.jupiter.params.provider.MethodSource("seeds")
+    void neverGivesALargerGapLessMoneyThanASmallerGapAtTheSamePriceAndClass(int seed) {
+        Scenario scenario = Scenario.random(seed, true);
+        AllocationResult result = allocator.allocate(scenario.amount, scenario.candidates, scenario.headroom,
+                RecommendationOrder.withTolerance(new BigDecimal("0.10"), scenario.projectedTotal));
+        for (PurchaseCandidate left : scenario.candidates) {
+            for (PurchaseCandidate right : scenario.candidates) {
+                if (left.category() != right.category() || left.price().compareTo(right.price()) != 0) continue;
+                if (left.targetGapAmount().compareTo(right.targetGapAmount()) > 0) {
+                    org.junit.jupiter.api.Assertions.assertTrue(
+                            valueFor(result, left.tickerSymbol()).compareTo(valueFor(result, right.tickerSymbol())) >= 0,
+                            left.tickerSymbol() + " (larger gap) received less than " + right.tickerSymbol());
+                }
+            }
+        }
+    }
+
+    private BigDecimal valueFor(AllocationResult result, String ticker) {
+        return result.allocations().stream()
+                .filter(allocation -> allocation.candidate().tickerSymbol().equals(ticker))
+                .map(RecommendationAllocation::estimatedValue)
+                .findFirst()
+                .orElse(BigDecimal.ZERO);
+    }
+
+    private List<String> summary(AllocationResult result) {
+        List<String> lines = new java.util.ArrayList<>(result.allocations().stream()
+                .map(a -> a.candidate().tickerSymbol() + ":" + a.quantity().stripTrailingZeros().toPlainString()
+                        + ":" + a.estimatedValue().stripTrailingZeros().toPlainString())
+                .toList());
+        lines.add("residual:" + result.remainingAmount().stripTrailingZeros().toPlainString() + ":" + result.residualReason());
+        return lines;
+    }
+
+    private record Scenario(BigDecimal amount, List<PurchaseCandidate> candidates,
+                            Map<AssetCategory, BigDecimal> headroom, BigDecimal projectedTotal) {
+
+        static Scenario random(int seed, boolean samePrice) {
+            java.util.Random random = new java.util.Random(seed);
+            AssetCategory[] categories = {AssetCategory.EQUITIES, AssetCategory.REAL_ESTATE_FUNDS, AssetCategory.FIXED_INCOME};
+            BigDecimal amount = BigDecimal.valueOf(100 + random.nextInt(5000));
+            BigDecimal projectedTotal = amount.add(BigDecimal.valueOf(random.nextInt(20000)));
+            Map<AssetCategory, BigDecimal> headroom = new java.util.EnumMap<>(AssetCategory.class);
+            for (AssetCategory category : categories) {
+                headroom.put(category, BigDecimal.valueOf(random.nextInt(4000), 2).multiply(BigDecimal.TEN));
+            }
+            List<PurchaseCandidate> candidates = new java.util.ArrayList<>();
+            int count = 3 + random.nextInt(8);
+            for (int index = 0; index < count; index++) {
+                BigDecimal price = samePrice ? BigDecimal.TEN : BigDecimal.valueOf(100 + random.nextInt(8000), 2);
+                BigDecimal ceiling = price.multiply(BigDecimal.valueOf(105 + random.nextInt(100), 2));
+                // Distinct exact gaps (the index is added in cents) so tolerance 0 never needs the discount.
+                BigDecimal gap = BigDecimal.valueOf(random.nextInt(300000) * 100L + index, 4);
+                BigDecimal discount = ceiling.subtract(price).multiply(BigDecimal.valueOf(100))
+                        .divide(ceiling, 16, java.math.RoundingMode.HALF_UP);
+                candidates.add(new PurchaseCandidate("T" + index, categories[random.nextInt(categories.length)], price,
+                        ceiling, BigDecimal.ZERO, BigDecimal.TEN, discount,
+                        BigDecimal.valueOf(random.nextInt(2000) - 1000, 2), gap,
+                        gap.multiply(BigDecimal.valueOf(100)).divide(projectedTotal, 8, java.math.RoundingMode.HALF_UP),
+                        List.of()));
+            }
+            return new Scenario(amount, candidates, headroom, projectedTotal);
+        }
+    }
+
     private AllocationResult allocate(BigDecimal amount, List<PurchaseCandidate> candidates) {
         return allocator.allocate(amount, candidates, Map.of(AssetCategory.EQUITIES, new BigDecimal("100000")));
     }

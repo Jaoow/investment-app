@@ -476,6 +476,89 @@ class SuggestionIntegrationTests {
                 .andExpect(jsonPath("$.recommendations[1].projectedGapPercentage").value(40));
     }
 
+    @Test
+    @WithMockUser(username = "suggestion-owner@example.com", roles = "USER")
+    void ranksTheRealScenarioByProjectedGapRegardlessOfDailyDropAndDiscount() throws Exception {
+        // ticker, quote, ceiling, daily change, target in the class (= projected gap in p.p.).
+        String[][] rows = {
+                {"TASA4", "4.36", "10.00", "-4.60", "0.02"},
+                {"CSUD3", "13.17", "21.00", "-3.80", "0.10"},
+                {"KEPL3", "7.54", "12.00", "0", "1.62"},
+                {"VAMO3", "2.64", "10.00", "-0.75", "0.03"},
+                {"PSSA3", "40.44", "52.00", "0", "3.32"},
+                {"PRIO3", "55.01", "62.00", "0", "0.43"},
+                {"ITUB4", "37.94", "40.00", "0", "3.48"},
+                {"CPLE3", "14.80", "15.00", "-0.27", "2.98"},
+        };
+        Instant now = Instant.now();
+        StringBuilder assets = new StringBuilder("{\"tickerSymbol\":\"ABC\",\"targetPercentage\":88.02}");
+        for (String[] row : rows) {
+            Ticker ticker = new Ticker();
+            ticker.setSymbol(row[0]);
+            ticker.setCategory(AssetCategory.EQUITIES);
+            tickerRepository.save(ticker);
+            mockMvc.perform(put("/v1/portfolio/{id}/assets/{ticker}/ceiling", portfolioId, row[0])
+                            .contentType(MediaType.APPLICATION_JSON).content("{\"priceCeiling\":" + row[2] + "}"))
+                    .andExpect(status().isOk());
+            given(marketQuoteProvider.getQuote(row[0])).willReturn(new MarketQuote(
+                    row[0], row[0], new BigDecimal(row[1]), "BRL", new BigDecimal(row[3]), now, now, "test"));
+            assets.append(",{\"tickerSymbol\":\"").append(row[0]).append("\",\"targetPercentage\":").append(row[4]).append('}');
+        }
+        mockMvc.perform(put("/v1/portfolio/{id}/allocations", portfolioId)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("[{\"category\":\"EQUITIES\",\"categoryTargetPercentage\":100,\"assetAllocations\":["
+                                + assets + "]}]"))
+                .andExpect(status().isOk());
+        // 1,000 ABC at 88.02 sit exactly on target; with 11,980 the projected total is 100,000 (1 p.p. = 1,000).
+        given(marketQuoteProvider.getQuote("ABC")).willReturn(new MarketQuote(
+                "ABC", "ABC", new BigDecimal("88.02"), "BRL", BigDecimal.ZERO, now, now, "test"));
+        mockMvc.perform(post("/v1/portfolio/{id}/movement", portfolioId)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"tickerSymbol\":\"ABC\",\"quantity\":1000,\"price\":88.02,\"type\":\"BUY\",\"date\":\"2020-01-01\"}"))
+                .andExpect(status().isCreated());
+
+        String body = mockMvc.perform(post("/v1/portfolio/{id}/recommendations/calculate", portfolioId)
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"investmentAmount\":11980}"))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+
+        List<String> order = com.jayway.jsonpath.JsonPath.read(body, "$.recommendations[*].ticker");
+        // VAMO3 (0.03) and TASA4 (0.02) share the 0.10 p.p. band; VAMO3 has the larger discount and stays ahead.
+        org.junit.jupiter.api.Assertions.assertEquals(
+                List.of("ITUB4", "PSSA3", "CPLE3", "KEPL3", "PRIO3", "CSUD3", "VAMO3", "TASA4"), order);
+        List<Number> gaps = com.jayway.jsonpath.JsonPath.read(body, "$.recommendations[*].projectedGapPercentage");
+        org.junit.jupiter.api.Assertions.assertEquals(
+                List.of("3.48", "3.32", "2.98", "1.62", "0.43", "0.10", "0.03", "0.02"),
+                gaps.stream().map(gap -> new BigDecimal(gap.toString()).setScale(2, java.math.RoundingMode.HALF_UP)
+                        .toPlainString()).toList());
+        java.util.function.Function<String, BigDecimal> amountOf = ticker -> new BigDecimal(
+                com.jayway.jsonpath.JsonPath.read(body,
+                        "$.recommendations[?(@.ticker == '" + ticker + "')].suggestedAmount").toString()
+                        .replaceAll("[\\[\\]]", ""));
+        for (String larger : List.of("ITUB4", "PSSA3")) {
+            for (String smaller : List.of("TASA4", "VAMO3")) {
+                org.junit.jupiter.api.Assertions.assertTrue(amountOf.apply(larger).compareTo(amountOf.apply(smaller)) > 0,
+                        larger + " should receive more than " + smaller);
+            }
+        }
+        List<String> explanations = com.jayway.jsonpath.JsonPath.read(body, "$.recommendations[*].explanation[*]");
+        org.junit.jupiter.api.Assertions.assertTrue(
+                explanations.stream().noneMatch(text -> text.toLowerCase().matches(".*(prioridade|queda|score).*")));
+        List<Object> legacy = com.jayway.jsonpath.JsonPath.read(body,
+                "$.recommendations[*]['score','recommendationLevel']");
+        org.junit.jupiter.api.Assertions.assertTrue(legacy.stream()
+                .allMatch(item -> ((java.util.Map<?, ?>) item).values().stream().allMatch(java.util.Objects::isNull)));
+        BigDecimal allocated = BigDecimal.ZERO;
+        for (String[] row : rows) {
+            BigDecimal value = amountOf.apply(row[0]);
+            allocated = allocated.add(value);
+            org.junit.jupiter.api.Assertions.assertTrue(value.compareTo(new BigDecimal(row[4]).multiply(new BigDecimal("1000"))) <= 0,
+                    row[0] + " received more than its gap");
+        }
+        org.junit.jupiter.api.Assertions.assertEquals(0, new BigDecimal(com.jayway.jsonpath.JsonPath.read(body,
+                "$.remainingAmount").toString()).compareTo(new BigDecimal("11980").subtract(allocated)));
+    }
+
     private void configureTwoAssets(String abcTarget, String xyzTarget, String abcCeiling, String xyzCeiling) throws Exception {
         Ticker xyz = new Ticker();
         xyz.setSymbol("XYZ");
