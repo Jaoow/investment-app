@@ -159,7 +159,8 @@ class SuggestionIntegrationTests {
                 .andExpect(jsonPath("$.items[0].tickerSymbol").value("ABC"))
                 .andExpect(jsonPath("$.items[0].quantity").value(1))
                 .andExpect(jsonPath("$.items[0].ceilingDistancePercentage").value(12))
-                .andExpect(jsonPath("$.items[0].score").value(1))
+                .andExpect(jsonPath("$.items[0]").value(org.hamcrest.Matchers.hasKey("score")))
+                .andExpect(jsonPath("$.items[0].score").value(org.hamcrest.Matchers.nullValue()))
                 .andExpect(jsonPath("$.items[0].projectedGapPercentage").value(100))
                 .andExpect(jsonPath("$.items[0].reasons").isArray())
                 .andExpect(jsonPath("$.disclaimer").value(org.hamcrest.Matchers.containsString("não constitui consultoria")));
@@ -167,7 +168,7 @@ class SuggestionIntegrationTests {
 
         @Test
         @WithMockUser(username = "suggestion-owner@example.com", roles = "USER")
-        void returnsCanonicalRecommendationContractWithUiScoreScale() throws Exception {
+        void returnsCanonicalRecommendationContractWithDeprecatedLegacyFieldsAsNull() throws Exception {
                 mockMvc.perform(post("/v1/portfolio/{id}/recommendations/calculate", portfolioId)
                                                 .contentType(MediaType.APPLICATION_JSON)
                                                 .content("{\"investmentAmount\":150.00}"))
@@ -177,8 +178,11 @@ class SuggestionIntegrationTests {
                                 .andExpect(jsonPath("$.remainingAmount").value(62))
                                 .andExpect(jsonPath("$.recommendations[0].ticker").value("ABC"))
                                 .andExpect(jsonPath("$.recommendations[0].assetName").value("ABC Energia"))
-                                .andExpect(jsonPath("$.recommendations[0].score").value(100))
-                                .andExpect(jsonPath("$.recommendations[0].recommendationLevel").value("STRONG_BUY"))
+                                .andExpect(jsonPath("$.recommendations[0]").value(org.hamcrest.Matchers.allOf(
+                                                org.hamcrest.Matchers.hasKey("score"),
+                                                org.hamcrest.Matchers.hasKey("recommendationLevel"))))
+                                .andExpect(jsonPath("$.recommendations[0].score").value(org.hamcrest.Matchers.nullValue()))
+                                .andExpect(jsonPath("$.recommendations[0].recommendationLevel").value(org.hamcrest.Matchers.nullValue()))
                                 .andExpect(jsonPath("$.recommendations[0].projectedGapPercentage").value(100))
                                 .andExpect(jsonPath("$.recommendations[0].suggestedQuantity").value(1))
                                 .andExpect(jsonPath("$.recommendations[0].currentPrice").value(88))

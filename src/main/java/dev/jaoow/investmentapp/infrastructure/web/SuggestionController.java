@@ -8,9 +8,6 @@ import dev.jaoow.investmentapp.application.service.recommendation.SuggestionServ
 import jakarta.validation.Valid;
 import org.springframework.web.bind.annotation.*;
 
-import java.math.BigDecimal;
-import java.math.RoundingMode;
-
 @RestController
 @RequestMapping("/v1/portfolio/{portfolioId}")
 public class SuggestionController {
@@ -37,13 +34,11 @@ public class SuggestionController {
         suggestionRequest.setCurrency(null);
         SuggestionResponse result = suggestionService.suggest(portfolioId, suggestionRequest);
 
-        var recommendations = result.getItems().stream().map(item -> {
-            BigDecimal score = item.getScore().movePointRight(2).setScale(2, RoundingMode.HALF_UP);
-            return new RecommendationCalculationResponse.Recommendation(
+        var recommendations = result.getItems().stream().map(item -> new RecommendationCalculationResponse.Recommendation(
                     item.getTickerSymbol(),
                     item.getAssetName(),
-                    score,
-                    recommendationLevel(score),
+                    null,
+                    null,
                     item.getEstimatedValue(),
                     item.getRebalancingValue(),
                     item.getRedistributedValue(),
@@ -56,8 +51,7 @@ public class SuggestionController {
                     item.getDailyChangePercent(),
                     item.getReasons(),
                     item.getQuoteProvider(),
-                    item.getQuoteObservedAt());
-        }).toList();
+                    item.getQuoteObservedAt())).toList();
 
         return new RecommendationCalculationResponse(
                 result.getRequestedAmount(),
@@ -70,12 +64,5 @@ public class SuggestionController {
                 result.isConfigurationRequired(),
                 result.getConfigurationMessage(),
                 result.getDisclaimer());
-    }
-
-    private String recommendationLevel(BigDecimal score) {
-        if (score.compareTo(BigDecimal.valueOf(80)) >= 0) return "STRONG_BUY";
-        if (score.compareTo(BigDecimal.valueOf(60)) >= 0) return "MODERATE_BUY";
-        if (score.compareTo(BigDecimal.valueOf(40)) >= 0) return "NEUTRAL";
-        return "LOW_PRIORITY";
     }
 }

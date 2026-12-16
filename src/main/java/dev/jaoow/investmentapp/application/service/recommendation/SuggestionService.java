@@ -180,8 +180,6 @@ public class SuggestionService {
         List<PurchaseCandidate> candidates = buildCandidates(
                 normalizedTargets, preferences, quantities, quotes, currentPortfolioValue,
                 projectedPortfolioValue, categories);
-        BigDecimal largestGap = candidates.stream().map(PurchaseCandidate::targetGapAmount)
-                .max(BigDecimal::compareTo).orElse(BigDecimal.ZERO);
         AllocationResult result = recommendationAllocator.allocate(request.getAmount(), candidates, categoryHeadroom);
         List<RecommendationAllocation> allocations = result.allocations();
         Set<String> allocatedSymbols = allocations.stream()
@@ -214,7 +212,7 @@ public class SuggestionService {
         response.setRemainingReason(residualReason == null ? null : residualReason.message());
         response.setCurrency(marketCurrency);
         response.setItems(allocations.stream()
-                .map(allocation -> toResponse(allocation, quotes.get(allocation.candidate().tickerSymbol()), largestGap))
+                .map(allocation -> toResponse(allocation, quotes.get(allocation.candidate().tickerSymbol())))
                 .toList());
         response.setExcludedAssets(excluded);
         boolean configurationRequired = targetPercentages.isEmpty();
@@ -309,7 +307,7 @@ public class SuggestionService {
         return candidates;
     }
 
-    private SuggestionItemResponse toResponse(RecommendationAllocation allocation, MarketQuote quote, BigDecimal largestGap) {
+    private SuggestionItemResponse toResponse(RecommendationAllocation allocation, MarketQuote quote) {
         PurchaseCandidate candidate = allocation.candidate();
         SuggestionItemResponse item = new SuggestionItemResponse();
         item.setTickerSymbol(candidate.tickerSymbol());
@@ -319,8 +317,6 @@ public class SuggestionService {
         item.setEstimatedValue(allocation.estimatedValue());
         item.setRebalancingValue(allocation.rebalancingValue());
         item.setRedistributedValue(allocation.redistributedValue());
-        item.setScore(largestGap.signum() == 0 ? BigDecimal.ZERO
-                : candidate.targetGapAmount().divide(largestGap, 8, RoundingMode.HALF_UP));
         item.setCeilingPrice(candidate.ceiling());
         item.setCeilingDistancePercentage(candidate.ceilingDistancePercentage().setScale(2, RoundingMode.HALF_UP));
         item.setDailyChangePercent(candidate.dailyChangePercent());
