@@ -19,7 +19,6 @@ import dev.jaoow.investmentapp.domain.entity.PortfolioAssetPreference;
 import dev.jaoow.investmentapp.domain.model.AssetCategory;
 import dev.jaoow.investmentapp.domain.repository.PortfolioRepository;
 import dev.jaoow.investmentapp.domain.repository.InvestmentMarketRepository;
-import dev.jaoow.investmentapp.domain.repository.TickerRepository;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -45,7 +44,6 @@ public class SuggestionService {
     private final RecommendationAllocator recommendationAllocator;
     private final InvestmentMarketRepository marketRepository;
     private final MarketAllocationSource allocationSource;
-    private final TickerRepository tickerRepository;
 
     public SuggestionService(
             PortfolioRepository portfolioRepository,
@@ -53,15 +51,13 @@ public class SuggestionService {
             MarketQuoteLoader marketQuoteLoader,
             RecommendationAllocator recommendationAllocator,
             InvestmentMarketRepository marketRepository,
-            MarketAllocationSource allocationSource,
-            TickerRepository tickerRepository) {
+            MarketAllocationSource allocationSource) {
         this.portfolioRepository = portfolioRepository;
         this.assetConsolidationService = assetConsolidationService;
         this.marketQuoteLoader = marketQuoteLoader;
         this.recommendationAllocator = recommendationAllocator;
         this.marketRepository = marketRepository;
         this.allocationSource = allocationSource;
-        this.tickerRepository = tickerRepository;
     }
 
     @Transactional(readOnly = true)
@@ -83,46 +79,64 @@ public class SuggestionService {
         Map<String, AssetCategory> categories = new HashMap<>();
         categoryAllocations.forEach(category -> category.getAssetAllocations().forEach(asset ->
                 categories.put(asset.getTickerSymbol(), category.getCategory())));
-        if (portfolio.getParentPortfolioId() != null) {
-            quantities.keySet().forEach(symbol -> categories.put(symbol, AssetCategory.EQUITIES));
-        } else {
-            Set<String> missingCategories = new HashSet<>(quantities.keySet());
-            missingCategories.removeAll(categories.keySet());
-            tickerRepository.findAllById(missingCategories).forEach(ticker -> {
-                if (ticker.getCategory() != null) categories.put(ticker.getSymbol(), ticker.getCategory());
-            });
-        }
-        quantities.keySet().forEach(symbol -> {
-            if (!categories.containsKey(symbol)) {
-                throw new MarketDataUnavailableException("Asset category is unavailable for " + symbol + ".");
-            }
-        });
         Map<String, PortfolioAssetPreference> preferences = allocationSource.preferences(portfolio).stream()
                 .collect(Collectors.toMap(PortfolioAssetPreference::getTickerSymbol, preference -> preference));
 
-        Set<String> quoteSymbols = new HashSet<>(quantities.keySet());
-        targetPercentages.keySet().stream()
-                .filter(preferences::containsKey)
-                .forEach(quoteSymbols::add);
-
+        List<ExcludedSuggestionResponse> excluded = new ArrayList<>();
+        Set<String> quoteSymbols = new HashSet<>();
+        targetPercentages.keySet().stream().sorted().forEach(ticker -> {
+            PortfolioAssetPreference preference = preferences.get(ticker);
+            if (preference != null && !preference.isContributionEnabled()) {
+                excluded.add(new ExcludedSuggestionResponse(ticker, "Ativo desabilitado para sugestões de aporte."));
+            } else if (preference == null || preference.getPriceCeiling() == null) {
+                excluded.add(new ExcludedSuggestionResponse(ticker, "Cadastre um preço teto para este ativo nesta carteira."));
+            } else {
+                quoteSymbols.add(ticker);
+            }
+        });
         Map<String, MarketQuote> quotes = loadFreshQuotes(portfolio.getMarketCode(), quoteSymbols, marketCurrency);
-        BigDecimal currentPortfolioValue = quantities.entrySet().stream()
-                .map(entry -> entry.getValue().multiply(quotes.get(entry.getKey()).price()))
+        Set<String> eligibleSymbols = new HashSet<>();
+        quoteSymbols.stream().sorted().forEach(ticker -> {
+            if (quotes.get(ticker).price().compareTo(preferences.get(ticker).getPriceCeiling()) > 0) {
+                excluded.add(new ExcludedSuggestionResponse(ticker, "Cotação acima do preço teto configurado."));
+            } else {
+                eligibleSymbols.add(ticker);
+            }
+        });
+        Map<AssetCategory, BigDecimal> categoryTargets = new HashMap<>();
+        categoryAllocations.forEach(category -> {
+            if (category.getAssetAllocations().stream().anyMatch(asset -> eligibleSymbols.contains(asset.getTickerSymbol()))) {
+                categoryTargets.put(category.getCategory(), category.getTargetPercentage());
+            }
+        });
+        BigDecimal totalCategoryTarget = categoryTargets.values().stream().reduce(BigDecimal.ZERO, BigDecimal::add);
+        Map<AssetCategory, BigDecimal> eligibleAssetTargets = new HashMap<>();
+        eligibleSymbols.forEach(symbol -> eligibleAssetTargets.merge(categories.get(symbol),
+                targetPercentages.get(symbol), BigDecimal::add));
+        Map<String, BigDecimal> normalizedTargets = new HashMap<>();
+        eligibleSymbols.forEach(symbol -> {
+            AssetCategory category = categories.get(symbol);
+            BigDecimal categoryShare = categoryTargets.get(category).divide(totalCategoryTarget, 16, RoundingMode.HALF_UP);
+            BigDecimal assetShare = targetPercentages.get(symbol)
+                    .divide(eligibleAssetTargets.get(category), 16, RoundingMode.HALF_UP);
+            normalizedTargets.put(symbol, categoryShare.multiply(assetShare).multiply(ONE_HUNDRED));
+        });
+        BigDecimal currentPortfolioValue = eligibleSymbols.stream()
+                .map(symbol -> quantities.getOrDefault(symbol, BigDecimal.ZERO).multiply(quotes.get(symbol).price()))
                 .reduce(BigDecimal.ZERO, BigDecimal::add);
         BigDecimal projectedPortfolioValue = currentPortfolioValue.add(request.getAmount());
         Map<AssetCategory, BigDecimal> categoryValues = new HashMap<>();
-        quantities.forEach((symbol, quantity) -> categoryValues.merge(categories.get(symbol),
-                quantity.multiply(quotes.get(symbol).price()), BigDecimal::add));
+        eligibleSymbols.forEach(symbol -> categoryValues.merge(categories.get(symbol),
+                quantities.getOrDefault(symbol, BigDecimal.ZERO).multiply(quotes.get(symbol).price()), BigDecimal::add));
         Map<AssetCategory, BigDecimal> categoryHeadroom = new HashMap<>();
-        categoryAllocations.forEach(category -> categoryHeadroom.put(category.getCategory(),
-                projectedPortfolioValue.multiply(category.getTargetPercentage())
-                        .divide(ONE_HUNDRED, 8, RoundingMode.HALF_UP)
-                        .subtract(categoryValues.getOrDefault(category.getCategory(), BigDecimal.ZERO))
+        categoryTargets.forEach((category, target) -> categoryHeadroom.put(category,
+                projectedPortfolioValue.multiply(target)
+                        .divide(totalCategoryTarget, 16, RoundingMode.HALF_UP)
+                        .subtract(categoryValues.getOrDefault(category, BigDecimal.ZERO))
                         .max(BigDecimal.ZERO)));
 
-        List<ExcludedSuggestionResponse> excluded = new ArrayList<>();
         List<PurchaseCandidate> candidates = buildCandidates(
-                targetPercentages, preferences, quantities, quotes, currentPortfolioValue,
+                normalizedTargets, preferences, quantities, quotes, currentPortfolioValue,
                 projectedPortfolioValue, categories, categoryHeadroom, excluded);
         BigDecimal largestGap = candidates.stream().map(PurchaseCandidate::targetGapAmount)
                 .max(BigDecimal::compareTo).orElse(BigDecimal.ZERO);
@@ -211,21 +225,8 @@ public class SuggestionService {
         targets.entrySet().stream().sorted(Map.Entry.comparingByKey()).forEach(target -> {
             String ticker = target.getKey();
             PortfolioAssetPreference preference = preferences.get(ticker);
-            if (preference != null && !preference.isContributionEnabled()) {
-                excluded.add(new ExcludedSuggestionResponse(ticker, "Ativo desabilitado para sugestões de aporte."));
-                return;
-            }
-            if (preference == null || preference.getPriceCeiling() == null) {
-                excluded.add(new ExcludedSuggestionResponse(ticker, "Cadastre um preço teto para este ativo nesta carteira."));
-                return;
-            }
-
             MarketQuote quote = quotes.get(ticker);
             BigDecimal ceiling = preference.getPriceCeiling();
-            if (quote.price().compareTo(ceiling) > 0) {
-                excluded.add(new ExcludedSuggestionResponse(ticker, "Cotação acima do preço teto configurado."));
-                return;
-            }
 
             BigDecimal currentValue = quantities.getOrDefault(ticker, BigDecimal.ZERO).multiply(quote.price());
             BigDecimal currentPercentage = currentPortfolioValue.compareTo(BigDecimal.ZERO) == 0
@@ -254,7 +255,7 @@ public class SuggestionService {
                     .divide(projectedPortfolioValue, 8, RoundingMode.HALF_UP);
             List<String> reasons = new ArrayList<>();
             reasons.add("Desvio projetado de " + projectedGapPercentage.setScale(2, RoundingMode.HALF_UP)
-                    + " p.p. abaixo da meta antes da distribuição.");
+                    + " p.p. abaixo da meta entre ativos elegíveis, antes da distribuição.");
             reasons.add("Cotação " + ceilingDiscount.setScale(2, RoundingMode.HALF_UP)
                     + "% abaixo do preço teto.");
 

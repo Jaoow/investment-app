@@ -220,8 +220,8 @@ class SuggestionIntegrationTests {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.recommendations.length()").value(1))
                 .andExpect(jsonPath("$.recommendations[0].ticker").value("XYZ"))
-                .andExpect(jsonPath("$.recommendations[0].suggestedAmount").value(40))
-                .andExpect(jsonPath("$.remainingAmount").value(60))
+                .andExpect(jsonPath("$.recommendations[0].suggestedAmount").value(100))
+                .andExpect(jsonPath("$.remainingAmount").value(0))
                 .andExpect(jsonPath("$.excludedAssets[0].tickerSymbol").value("ABC"));
     }
 
@@ -252,7 +252,7 @@ class SuggestionIntegrationTests {
 
     @Test
     @WithMockUser(username = "suggestion-owner@example.com", roles = "USER")
-    void excludesAnUnderweightAssetWhenItsClassHasNoHeadroomIncludingUntargetedPositions() throws Exception {
+    void ignoresUntargetedPositionsInTheEligibleUniverse() throws Exception {
         Ticker otherClass = new Ticker();
         otherClass.setSymbol("XYZ");
         otherClass.setCategory(AssetCategory.REAL_ESTATE_FUNDS);
@@ -284,12 +284,135 @@ class SuggestionIntegrationTests {
         mockMvc.perform(post("/v1/portfolio/{id}/recommendations/calculate", portfolioId)
                         .contentType(MediaType.APPLICATION_JSON).content("{\"investmentAmount\":100}"))
                 .andExpect(status().isOk())
+                .andExpect(jsonPath("$.recommendations.length()").value(2))
+                .andExpect(jsonPath("$.recommendations[0].ticker").value("ABC"))
+                .andExpect(jsonPath("$.recommendations[0].suggestedAmount").value(50))
+                .andExpect(jsonPath("$.recommendations[1].ticker").value("XYZ"))
+                .andExpect(jsonPath("$.recommendations[1].suggestedAmount").value(50));
+    }
+
+    @Test
+    @WithMockUser(username = "suggestion-owner@example.com", roles = "USER")
+    void redistributesWithinAClassWhenAnAssetIsDisabled() throws Exception {
+        configureTwoAssets("60", "40", "100", "100");
+        mockQuotes("10", "0", "10", "0");
+        mockMvc.perform(put("/v1/portfolio/{id}/contribution-eligibility", portfolioId)
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"assets\":{\"ABC\":false}}"))
+                .andExpect(status().isOk());
+        mockMvc.perform(post("/v1/portfolio/{id}/recommendations/calculate", portfolioId)
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"investmentAmount\":100}"))
+                .andExpect(status().isOk())
                 .andExpect(jsonPath("$.recommendations.length()").value(1))
                 .andExpect(jsonPath("$.recommendations[0].ticker").value("XYZ"))
+                .andExpect(jsonPath("$.recommendations[0].targetAllocation").value(100))
                 .andExpect(jsonPath("$.recommendations[0].suggestedAmount").value(100))
-                .andExpect(jsonPath("$.excludedAssets[0].tickerSymbol").value("ABC"))
-                .andExpect(jsonPath("$.excludedAssets[0].reason").value(
-                        org.hamcrest.Matchers.containsString("meta da classe")));
+                .andExpect(jsonPath("$.remainingAmount").value(0))
+                .andExpect(jsonPath("$.excludedAssets[0].tickerSymbol").value("ABC"));
+    }
+
+    @Test
+    @WithMockUser(username = "suggestion-owner@example.com", roles = "USER")
+    void redistributesAcrossClassesAndExcludesIneligiblePositionsFromTheBase() throws Exception {
+        Ticker xyz = new Ticker();
+        xyz.setSymbol("XYZ");
+        xyz.setCategory(AssetCategory.REAL_ESTATE_FUNDS);
+        tickerRepository.save(xyz);
+        mockMvc.perform(put("/v1/portfolio/{id}/assets/XYZ/ceiling", portfolioId)
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"priceCeiling\":10}"))
+                .andExpect(status().isOk());
+        mockMvc.perform(put("/v1/portfolio/{id}/allocations", portfolioId)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                [{"category":"EQUITIES","categoryTargetPercentage":50,
+                                  "assetAllocations":[{"tickerSymbol":"ABC","targetPercentage":100}]},
+                                 {"category":"REAL_ESTATE_FUNDS","categoryTargetPercentage":50,
+                                  "assetAllocations":[{"tickerSymbol":"XYZ","targetPercentage":100}]}]
+                                """))
+                .andExpect(status().isOk());
+        mockQuotes("10", "0", "10", "0");
+        for (String ticker : List.of("ABC", "XYZ")) {
+            mockMvc.perform(post("/v1/portfolio/{id}/movement", portfolioId)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("""
+                                    {"tickerSymbol":"%s","quantity":50,"price":10,"type":"BUY","date":"2020-01-01"}
+                                    """.formatted(ticker)))
+                    .andExpect(status().isCreated());
+        }
+        mockMvc.perform(put("/v1/portfolio/{id}/contribution-eligibility", portfolioId)
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"assets\":{\"ABC\":false}}"))
+                .andExpect(status().isOk());
+        assertOnlyXyzReceivesFullContribution();
+
+        mockMvc.perform(put("/v1/portfolio/{id}/assets/ABC/ceiling", portfolioId)
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"priceCeiling\":9}"))
+                .andExpect(status().isOk());
+        mockMvc.perform(put("/v1/portfolio/{id}/contribution-eligibility", portfolioId)
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"assets\":{\"ABC\":true}}"))
+                .andExpect(status().isOk());
+        assertOnlyXyzReceivesFullContribution();
+        assertEquals(0, categoryAllocationRepository.findByPortfolioId(portfolioId).stream()
+                .filter(category -> category.getCategory() == AssetCategory.REAL_ESTATE_FUNDS)
+                .findFirst().orElseThrow().getTargetPercentage().compareTo(new BigDecimal("50")));
+    }
+
+    @Test
+    @WithMockUser(username = "suggestion-owner@example.com", roles = "USER")
+    void preservesClassWeightsWhenOnlyPartOfAClassIsEligible() throws Exception {
+        Ticker disabled = new Ticker();
+        disabled.setSymbol("DEF");
+        disabled.setCategory(AssetCategory.EQUITIES);
+        Ticker otherClass = new Ticker();
+        otherClass.setSymbol("XYZ");
+        otherClass.setCategory(AssetCategory.REAL_ESTATE_FUNDS);
+        tickerRepository.saveAll(List.of(disabled, otherClass));
+        mockMvc.perform(put("/v1/portfolio/{id}/assets/XYZ/ceiling", portfolioId)
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"priceCeiling\":10}"))
+                .andExpect(status().isOk());
+        mockMvc.perform(put("/v1/portfolio/{id}/allocations", portfolioId)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                [{"category":"EQUITIES","categoryTargetPercentage":60,
+                                  "assetAllocations":[{"tickerSymbol":"ABC","targetPercentage":20},
+                                                      {"tickerSymbol":"DEF","targetPercentage":80}]},
+                                 {"category":"REAL_ESTATE_FUNDS","categoryTargetPercentage":40,
+                                  "assetAllocations":[{"tickerSymbol":"XYZ","targetPercentage":100}]}]
+                                """))
+                .andExpect(status().isOk());
+        mockMvc.perform(put("/v1/portfolio/{id}/contribution-eligibility", portfolioId)
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"assets\":{\"DEF\":false}}"))
+                .andExpect(status().isOk());
+        mockQuotes("10", "0", "10", "0");
+        mockMvc.perform(post("/v1/portfolio/{id}/recommendations/calculate", portfolioId)
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"investmentAmount\":1000}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.recommendations[0].ticker").value("ABC"))
+                .andExpect(jsonPath("$.recommendations[0].suggestedAmount").value(600))
+                .andExpect(jsonPath("$.recommendations[1].ticker").value("XYZ"))
+                .andExpect(jsonPath("$.recommendations[1].suggestedAmount").value(400))
+                .andExpect(jsonPath("$.remainingAmount").value(0));
+    }
+
+    @Test
+    @WithMockUser(username = "suggestion-owner@example.com", roles = "USER")
+    void returnsTheFullResidualWhenNoAssetIsEligible() throws Exception {
+        configureTwoAssets("60", "40", "9", "9");
+        mockQuotes("10", "0", "10", "0");
+        mockMvc.perform(post("/v1/portfolio/{id}/recommendations/calculate", portfolioId)
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"investmentAmount\":100}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.recommendations").isEmpty())
+                .andExpect(jsonPath("$.remainingAmount").value(100))
+                .andExpect(jsonPath("$.excludedAssets.length()").value(2));
+    }
+
+    private void assertOnlyXyzReceivesFullContribution() throws Exception {
+        mockMvc.perform(post("/v1/portfolio/{id}/recommendations/calculate", portfolioId)
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"investmentAmount\":1000}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.recommendations.length()").value(1))
+                .andExpect(jsonPath("$.recommendations[0].ticker").value("XYZ"))
+                .andExpect(jsonPath("$.recommendations[0].suggestedAmount").value(1000))
+                .andExpect(jsonPath("$.remainingAmount").value(0));
     }
 
     private void assertGapBasedDistribution() throws Exception {
