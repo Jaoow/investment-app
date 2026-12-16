@@ -129,6 +129,47 @@ class RecommendationAllocatorTests {
         assertEquals(new BigDecimal("6"), quantityFor(result, "XYZ"));
     }
 
+    @Test
+    void breaksGapsWithinTheToleranceBandByDiscountButDistributesByExactGap() {
+        // P = 10000 -> 1 p.p. = 100. Gaps 1.05 and 1.00 p.p. share band floor(gap / 0.10) = 10.
+        AllocationResult result = allocator.allocate(new BigDecimal("205"), List.of(
+                        candidate("AAA", "5", "105", "10"),
+                        candidate("BBB", "5", "100", "40")),
+                Map.of(AssetCategory.EQUITIES, new BigDecimal("100000")),
+                RecommendationOrder.withTolerance(new BigDecimal("0.10"), new BigDecimal("10000")));
+
+        assertEquals(List.of("BBB", "AAA"), tickers(result));
+        assertEquals(new BigDecimal("21"), quantityFor(result, "AAA"));
+        assertEquals(new BigDecimal("20"), quantityFor(result, "BBB"));
+    }
+
+    @Test
+    void ranksByGapWhenCloseGapsFallInDifferentBands() {
+        // 1.10 p.p. is band 11 and 1.09 p.p. is band 10: the band edge wins over a larger discount.
+        AllocationResult result = allocator.allocate(new BigDecimal("1000"), List.of(
+                        candidate("AAA", "1", "110", "1"),
+                        candidate("BBB", "1", "109", "90")),
+                Map.of(AssetCategory.EQUITIES, new BigDecimal("100000")),
+                RecommendationOrder.withTolerance(new BigDecimal("0.10"), new BigDecimal("10000")));
+
+        assertEquals(List.of("AAA", "BBB"), tickers(result));
+    }
+
+    @Test
+    void zeroToleranceFallsBackToExactGapOrder() {
+        AllocationResult result = allocator.allocate(new BigDecimal("205"), List.of(
+                        candidate("AAA", "5", "105", "10"),
+                        candidate("BBB", "5", "100", "40")),
+                Map.of(AssetCategory.EQUITIES, new BigDecimal("100000")),
+                RecommendationOrder.withTolerance(BigDecimal.ZERO, new BigDecimal("10000")));
+
+        assertEquals(List.of("AAA", "BBB"), tickers(result));
+    }
+
+    private List<String> tickers(AllocationResult result) {
+        return result.allocations().stream().map(a -> a.candidate().tickerSymbol()).toList();
+    }
+
     private AllocationResult allocate(BigDecimal amount, List<PurchaseCandidate> candidates) {
         return allocator.allocate(amount, candidates, Map.of(AssetCategory.EQUITIES, new BigDecimal("100000")));
     }

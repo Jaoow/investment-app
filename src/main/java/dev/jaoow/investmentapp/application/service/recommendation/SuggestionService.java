@@ -21,6 +21,7 @@ import dev.jaoow.investmentapp.domain.repository.PortfolioRepository;
 import dev.jaoow.investmentapp.domain.repository.InvestmentMarketRepository;
 import dev.jaoow.investmentapp.domain.repository.TickerRepository;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -49,6 +50,7 @@ public class SuggestionService {
     private final InvestmentMarketRepository marketRepository;
     private final MarketAllocationSource allocationSource;
     private final TickerRepository tickerRepository;
+    private final BigDecimal gapTieTolerancePp;
 
     public SuggestionService(
             PortfolioRepository portfolioRepository,
@@ -57,7 +59,8 @@ public class SuggestionService {
             RecommendationAllocator recommendationAllocator,
             InvestmentMarketRepository marketRepository,
             MarketAllocationSource allocationSource,
-            TickerRepository tickerRepository) {
+            TickerRepository tickerRepository,
+            @Value("${investize.recommendations.gap-tie-tolerance-pp:0.10}") BigDecimal gapTieTolerancePp) {
         this.portfolioRepository = portfolioRepository;
         this.assetConsolidationService = assetConsolidationService;
         this.marketQuoteLoader = marketQuoteLoader;
@@ -65,6 +68,7 @@ public class SuggestionService {
         this.marketRepository = marketRepository;
         this.allocationSource = allocationSource;
         this.tickerRepository = tickerRepository;
+        this.gapTieTolerancePp = gapTieTolerancePp;
     }
 
     @Transactional(readOnly = true)
@@ -180,13 +184,14 @@ public class SuggestionService {
         List<PurchaseCandidate> candidates = buildCandidates(
                 normalizedTargets, preferences, quantities, quotes, currentPortfolioValue,
                 projectedPortfolioValue, categories);
-        AllocationResult result = recommendationAllocator.allocate(request.getAmount(), candidates, categoryHeadroom);
+        Comparator<PurchaseCandidate> order = RecommendationOrder.withTolerance(gapTieTolerancePp, projectedPortfolioValue);
+        AllocationResult result = recommendationAllocator.allocate(request.getAmount(), candidates, categoryHeadroom, order);
         List<RecommendationAllocation> allocations = result.allocations();
         Set<String> allocatedSymbols = allocations.stream()
                 .map(allocation -> allocation.candidate().tickerSymbol())
                 .collect(Collectors.toCollection(HashSet::new));
         BigDecimal remainingAmount = result.remainingAmount();
-        candidates.stream().sorted(RecommendationOrder.exact()).forEach(candidate -> {
+        candidates.stream().sorted(order).forEach(candidate -> {
             if (allocatedSymbols.contains(candidate.tickerSymbol())) return;
             if (result.remainingCapacity().get(candidate.tickerSymbol()).compareTo(candidate.price()) < 0) {
                 excluded.add(new ExcludedSuggestionResponse(candidate.tickerSymbol(),
