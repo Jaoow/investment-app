@@ -77,17 +77,25 @@ public class RecommendationAllocator {
                         .map(MutableAllocation::toAllocation)
                         .toList(),
                 remaining,
-                residualReason(remaining, ranked, capacity),
+                residualReason(remaining, ranked, categoryRemaining),
                 capacity);
     }
 
+    /**
+     * Cash is the binding constraint when an asset's own gap still fits a unit and its class limit is not tighter than
+     * the cash left; otherwise the gaps or class limits are exhausted.
+     */
     private ResidualReason residualReason(BigDecimal remaining, List<MutableAllocation> ranked,
-                                          Map<String, BigDecimal> capacity) {
+                                          Map<AssetCategory, BigDecimal> categoryRemaining) {
         if (remaining.signum() <= 0) return null;
         if (ranked.isEmpty()) return ResidualReason.NO_ELIGIBLE_ASSETS;
-        boolean unitFitsSomeGap = ranked.stream().anyMatch(entry ->
-                capacity.get(entry.candidate.tickerSymbol()).compareTo(entry.candidate.price()) >= 0);
-        return unitFitsSomeGap ? ResidualReason.INSUFFICIENT_FOR_UNIT : ResidualReason.NO_GAP_AVAILABLE;
+        boolean cashBlocked = ranked.stream().anyMatch(entry -> {
+            BigDecimal price = entry.candidate.price();
+            BigDecimal classLeft = categoryRemaining.get(entry.category());
+            return entry.remainingCapacity.compareTo(price) >= 0
+                    && (classLeft.compareTo(price) >= 0 || classLeft.compareTo(remaining) >= 0);
+        });
+        return cashBlocked ? ResidualReason.INSUFFICIENT_FOR_UNIT : ResidualReason.NO_GAP_AVAILABLE;
     }
 
     private boolean fitsOneUnit(MutableAllocation entry, Map<AssetCategory, BigDecimal> categoryRemaining) {

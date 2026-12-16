@@ -108,6 +108,18 @@ class RecommendationAllocatorTests {
     }
 
     @Test
+    void reportsInsufficientCashWhenTheLeftoverIsSmallerThanAUnitInASingleClass() {
+        // Single class: its limit equals the cash left (10), but ABC's own gap still fits a unit of 30.
+        AllocationResult result = allocator.allocate(new BigDecimal("100"), List.of(
+                        candidate("ABC", AssetCategory.EQUITIES, "30", "500", "20")),
+                Map.of(AssetCategory.EQUITIES, new BigDecimal("100")));
+
+        assertEquals(new BigDecimal("3"), quantityFor(result, "ABC"));
+        assertEquals(0, BigDecimal.TEN.compareTo(result.remainingAmount()));
+        assertEquals(ResidualReason.INSUFFICIENT_FOR_UNIT, result.residualReason());
+    }
+
+    @Test
     void reportsNoEligibleAssetsWhenThereAreNoCandidates() {
         AllocationResult result = allocate(new BigDecimal("100"), List.of());
 
