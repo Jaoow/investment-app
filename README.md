@@ -287,7 +287,7 @@ key in frontend environment variables.
 
 To create a share, send `expiresAt` as a future ISO-8601 instant and set `includeValues` only when the owner consents to disclosing position quantities, quotes and market values. When `includeValues` is false, the public snapshot contains ticker symbols only, without quantities or quote/value fields. For example: `{"expiresAt":"2030-01-01T00:00:00Z","includeValues":false}`. Public share responses are marked `Cache-Control: no-store`; protect the token-bearing URL in all upstream proxy and observability logs.
 
-The suggestion endpoint returns whole units, estimated value, residual amount, score, reasons, quote source/time and excluded-asset reasons. It is a simulation only: it does not create movements, place orders, or include costs/taxes. It blocks the calculation if required market data is missing, lacks timestamps, or is older than the configured freshness limit (`investize.recommendations.max-quote-age`, 24 hours in production); quotes above the portfolio-specific ceiling are never eligible.
+The suggestion endpoint returns whole units, estimated value, residual amount, projected gap, a legacy compatibility score, reasons, quote source/time and excluded-asset reasons. It is a simulation only: it does not create movements, place orders, or include costs/taxes. It blocks the calculation if required market data is missing, lacks timestamps, or is older than the configured freshness limit (`investize.recommendations.max-quote-age`, 24 hours in production); quotes above the portfolio-specific ceiling are never eligible.
 
 Allocation percentages are decimal values with two fractional digits. Partial targets
 are allowed: category targets must total **at most 100%**, and asset targets within
@@ -300,13 +300,10 @@ is the product of category and within-category percentages.
 Summary profit percentages are calculated as `profit * 100 / invested`, rounded
 to two decimal places only at the end. A zero investment produces a zero percentage,
 independently of its decimal scale; this is not time-weighted investment performance.
-Recommendation weights are configured separately from those targets in `application.properties`:
-
-- `investize.recommendations.weights.ceiling-distance`
-- `investize.recommendations.weights.daily-drop`
-- `investize.recommendations.weights.allocation-gap`
-
-Weights must be non-negative; available signals are normalized by their configured weight sum. Quote-cache TTL/size and the maximum quote age are also configurable in `application.properties`.
+Recommendations prioritize projected allocation gaps and respect both asset and class targets.
+The ceiling filters candidates and breaks equal-gap ties; daily price changes do not affect the allocation.
+See the [recommendation engine guide](docs/MOTOR-DE-RECOMENDACAO.md) for the calculation and legacy response fields.
+Quote-cache TTL/size and the maximum quote age are configurable in `application.properties`.
 
 ## Market data and limitations
 

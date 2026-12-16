@@ -48,6 +48,7 @@ public class SuggestionController {
                     item.getQuantity(),
                     item.getCurrentPercentage(),
                     item.getTargetPercentage(),
+                    item.getProjectedGapPercentage(),
                     item.getUnitPrice(),
                     item.getCeilingPrice(),
                     item.getDailyChangePercent(),

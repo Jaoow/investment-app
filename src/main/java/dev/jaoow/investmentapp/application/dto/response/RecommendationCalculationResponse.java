@@ -23,6 +23,7 @@ public record RecommendationCalculationResponse(
             BigDecimal suggestedQuantity,
             BigDecimal currentAllocation,
             BigDecimal targetAllocation,
+            BigDecimal projectedGapPercentage,
             BigDecimal currentPrice,
             BigDecimal ceilingPrice,
             BigDecimal dailyVariation,

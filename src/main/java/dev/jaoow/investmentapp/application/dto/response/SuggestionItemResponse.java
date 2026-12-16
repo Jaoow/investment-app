@@ -19,6 +19,7 @@ public class SuggestionItemResponse {
     private BigDecimal dailyChangePercent;
     private BigDecimal currentPercentage;
     private BigDecimal targetPercentage;
+    private BigDecimal projectedGapPercentage;
     private List<String> reasons;
     private String quoteProvider;
     private Instant quoteObservedAt;

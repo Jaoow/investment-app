@@ -133,6 +133,18 @@ class SuggestionIntegrationTests {
 
     @Test
     @WithMockUser(username = "suggestion-owner@example.com", roles = "USER")
+    void rejectsNonPositiveQuotesInsteadOfCalculatingWithInvalidValues() throws Exception {
+        Instant now = Instant.now();
+        given(marketQuoteProvider.getQuote("ABC")).willReturn(new MarketQuote(
+                "ABC", "ABC", BigDecimal.ZERO, "BRL", BigDecimal.ZERO, now, now, "test"));
+        mockMvc.perform(post("/v1/portfolio/{id}/recommendations/calculate", portfolioId)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"investmentAmount\":100}"))
+                .andExpect(status().isServiceUnavailable());
+    }
+
+    @Test
+    @WithMockUser(username = "suggestion-owner@example.com", roles = "USER")
     void returnsWholeUnitSuggestionWithExplanationAndResidual() throws Exception {
         mockMvc.perform(post("/v1/portfolio/{id}/suggestions", portfolioId)
                         .contentType(MediaType.APPLICATION_JSON)
@@ -144,7 +156,8 @@ class SuggestionIntegrationTests {
                 .andExpect(jsonPath("$.items[0].tickerSymbol").value("ABC"))
                 .andExpect(jsonPath("$.items[0].quantity").value(1))
                 .andExpect(jsonPath("$.items[0].ceilingDistancePercentage").value(12))
-                .andExpect(jsonPath("$.items[0].score").value(0.56))
+                .andExpect(jsonPath("$.items[0].score").value(1))
+                .andExpect(jsonPath("$.items[0].projectedGapPercentage").value(100))
                 .andExpect(jsonPath("$.items[0].reasons").isArray())
                 .andExpect(jsonPath("$.disclaimer").value(org.hamcrest.Matchers.containsString("não constitui consultoria")));
     }
@@ -161,13 +174,165 @@ class SuggestionIntegrationTests {
                                 .andExpect(jsonPath("$.remainingAmount").value(62))
                                 .andExpect(jsonPath("$.recommendations[0].ticker").value("ABC"))
                                 .andExpect(jsonPath("$.recommendations[0].assetName").value("ABC Energia"))
-                                .andExpect(jsonPath("$.recommendations[0].score").value(56))
-                                .andExpect(jsonPath("$.recommendations[0].recommendationLevel").value("NEUTRAL"))
+                                .andExpect(jsonPath("$.recommendations[0].score").value(100))
+                                .andExpect(jsonPath("$.recommendations[0].recommendationLevel").value("STRONG_BUY"))
+                                .andExpect(jsonPath("$.recommendations[0].projectedGapPercentage").value(100))
                                 .andExpect(jsonPath("$.recommendations[0].suggestedQuantity").value(1))
                                 .andExpect(jsonPath("$.recommendations[0].currentPrice").value(88))
                                 .andExpect(jsonPath("$.recommendations[0].dailyVariation").value(-3))
                                 .andExpect(jsonPath("$.recommendations[0].explanation").isArray());
         }
+
+    @Test
+    @WithMockUser(username = "suggestion-owner@example.com", roles = "USER")
+    void ranksAndAllocatesByProjectedGapRegardlessOfDiscountAndDailyChange() throws Exception {
+        configureTwoAssets("60", "40", "10", "100");
+        mockQuotes("10", "20", "10", "-20");
+        assertGapBasedDistribution();
+
+        mockQuotes("10", "-20", "10", "20");
+        assertGapBasedDistribution();
+    }
+
+    @Test
+    @WithMockUser(username = "suggestion-owner@example.com", roles = "USER")
+    void usesUnsaturatedCeilingDiscountToBreakEqualGaps() throws Exception {
+        configureTwoAssets("50", "50", "20", "50");
+        mockQuotes("10", "-20", "10", "20");
+        mockMvc.perform(post("/v1/portfolio/{id}/recommendations/calculate", portfolioId)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"investmentAmount\":100}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.recommendations[0].ticker").value("XYZ"))
+                .andExpect(jsonPath("$.recommendations[1].ticker").value("ABC"))
+                .andExpect(jsonPath("$.recommendations[0].suggestedAmount").value(50))
+                .andExpect(jsonPath("$.recommendations[1].suggestedAmount").value(50));
+    }
+
+    @Test
+    @WithMockUser(username = "suggestion-owner@example.com", roles = "USER")
+    void excludesAnAssetAboveItsCeilingEvenWithTheLargestGap() throws Exception {
+        configureTwoAssets("60", "40", "9", "100");
+        mockQuotes("10", "-20", "10", "20");
+        mockMvc.perform(post("/v1/portfolio/{id}/recommendations/calculate", portfolioId)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"investmentAmount\":100}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.recommendations.length()").value(1))
+                .andExpect(jsonPath("$.recommendations[0].ticker").value("XYZ"))
+                .andExpect(jsonPath("$.recommendations[0].suggestedAmount").value(40))
+                .andExpect(jsonPath("$.remainingAmount").value(60))
+                .andExpect(jsonPath("$.excludedAssets[0].tickerSymbol").value("ABC"));
+    }
+
+    @Test
+    @WithMockUser(username = "suggestion-owner@example.com", roles = "USER")
+    void includesAnAssetAboveItsCurrentTargetWhenBelowItsProjectedTarget() throws Exception {
+        configureTwoAssets("60", "40", "10", "100");
+        mockQuotes("10", "0", "10", "0");
+        for (String[] position : List.of(new String[]{"ABC", "7"}, new String[]{"XYZ", "3"})) {
+            mockMvc.perform(post("/v1/portfolio/{id}/movement", portfolioId)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("""
+                                    {"tickerSymbol":"%s","quantity":%s,"price":10,"type":"BUY","date":"2020-01-01"}
+                                    """.formatted(position[0], position[1])))
+                    .andExpect(status().isCreated());
+        }
+        mockMvc.perform(post("/v1/portfolio/{id}/recommendations/calculate", portfolioId)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"investmentAmount\":100}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.recommendations[0].ticker").value("XYZ"))
+                .andExpect(jsonPath("$.recommendations[1].ticker").value("ABC"))
+                .andExpect(jsonPath("$.recommendations[1].currentAllocation").value(70))
+                .andExpect(jsonPath("$.recommendations[1].targetAllocation").value(60))
+                .andExpect(jsonPath("$.recommendations[1].projectedGapPercentage").value(25))
+                .andExpect(jsonPath("$.recommendations[1].suggestedAmount").value(50));
+    }
+
+    @Test
+    @WithMockUser(username = "suggestion-owner@example.com", roles = "USER")
+    void excludesAnUnderweightAssetWhenItsClassHasNoHeadroomIncludingUntargetedPositions() throws Exception {
+        Ticker otherClass = new Ticker();
+        otherClass.setSymbol("XYZ");
+        otherClass.setCategory(AssetCategory.REAL_ESTATE_FUNDS);
+        Ticker untargeted = new Ticker();
+        untargeted.setSymbol("OLD");
+        untargeted.setCategory(AssetCategory.EQUITIES);
+        tickerRepository.saveAll(List.of(otherClass, untargeted));
+        mockMvc.perform(put("/v1/portfolio/{id}/assets/XYZ/ceiling", portfolioId)
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"priceCeiling\":100}"))
+                .andExpect(status().isOk());
+        mockMvc.perform(put("/v1/portfolio/{id}/allocations", portfolioId)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                [{"category":"EQUITIES","categoryTargetPercentage":50,
+                                  "assetAllocations":[{"tickerSymbol":"ABC","targetPercentage":100}]},
+                                 {"category":"REAL_ESTATE_FUNDS","categoryTargetPercentage":50,
+                                  "assetAllocations":[{"tickerSymbol":"XYZ","targetPercentage":100}]}]
+                                """))
+                .andExpect(status().isOk());
+        mockQuotes("10", "0", "10", "0");
+        Instant now = Instant.now();
+        given(marketQuoteProvider.getQuote("OLD")).willReturn(new MarketQuote(
+                "OLD", "OLD", BigDecimal.TEN, "BRL", BigDecimal.ZERO, now, now, "test"));
+        mockMvc.perform(post("/v1/portfolio/{id}/movement", portfolioId)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"tickerSymbol\":\"OLD\",\"quantity\":10,\"price\":10,\"type\":\"BUY\",\"date\":\"2020-01-01\"}"))
+                .andExpect(status().isCreated());
+
+        mockMvc.perform(post("/v1/portfolio/{id}/recommendations/calculate", portfolioId)
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"investmentAmount\":100}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.recommendations.length()").value(1))
+                .andExpect(jsonPath("$.recommendations[0].ticker").value("XYZ"))
+                .andExpect(jsonPath("$.recommendations[0].suggestedAmount").value(100))
+                .andExpect(jsonPath("$.excludedAssets[0].tickerSymbol").value("ABC"))
+                .andExpect(jsonPath("$.excludedAssets[0].reason").value(
+                        org.hamcrest.Matchers.containsString("meta da classe")));
+    }
+
+    private void assertGapBasedDistribution() throws Exception {
+        mockMvc.perform(post("/v1/portfolio/{id}/recommendations/calculate", portfolioId)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"investmentAmount\":100}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.recommendations[0].ticker").value("ABC"))
+                .andExpect(jsonPath("$.recommendations[0].suggestedAmount").value(60))
+                .andExpect(jsonPath("$.recommendations[0].projectedGapPercentage").value(60))
+                .andExpect(jsonPath("$.recommendations[1].ticker").value("XYZ"))
+                .andExpect(jsonPath("$.recommendations[1].suggestedAmount").value(40))
+                .andExpect(jsonPath("$.recommendations[1].projectedGapPercentage").value(40));
+    }
+
+    private void configureTwoAssets(String abcTarget, String xyzTarget, String abcCeiling, String xyzCeiling) throws Exception {
+        Ticker xyz = new Ticker();
+        xyz.setSymbol("XYZ");
+        xyz.setCategory(AssetCategory.EQUITIES);
+        tickerRepository.save(xyz);
+        for (String[] setting : List.of(new String[]{"ABC", abcCeiling}, new String[]{"XYZ", xyzCeiling})) {
+            mockMvc.perform(put("/v1/portfolio/{id}/assets/{ticker}/ceiling", portfolioId, setting[0])
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"priceCeiling\":" + setting[1] + "}"))
+                    .andExpect(status().isOk());
+        }
+        mockMvc.perform(put("/v1/portfolio/{id}/allocations", portfolioId)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                [{"category":"EQUITIES","categoryTargetPercentage":100,
+                                "assetAllocations":[{"tickerSymbol":"ABC","targetPercentage":%s},
+                                {"tickerSymbol":"XYZ","targetPercentage":%s}]}]
+                                """.formatted(abcTarget, xyzTarget)))
+                .andExpect(status().isOk());
+    }
+
+    private void mockQuotes(String abcPrice, String abcChange, String xyzPrice, String xyzChange) {
+        Instant now = Instant.now();
+        given(marketQuoteProvider.getQuote("ABC")).willReturn(new MarketQuote(
+                "ABC", "ABC", new BigDecimal(abcPrice), "BRL", new BigDecimal(abcChange), now, now, "test"));
+        given(marketQuoteProvider.getQuote("XYZ")).willReturn(new MarketQuote(
+                "XYZ", "XYZ", new BigDecimal(xyzPrice), "BRL", new BigDecimal(xyzChange), now, now, "test"));
+    }
 
         @Test
         @WithMockUser(username = "suggestion-owner@example.com", roles = "USER")
