@@ -13,6 +13,10 @@ public class SuggestionItemResponse {
     private BigDecimal quantity;
     private BigDecimal unitPrice;
     private BigDecimal estimatedValue;
+    /** Value bought by the proportional split of the contribution. */
+    private BigDecimal rebalancingValue;
+    /** Value bought while redistributing leftover cash, still within the asset gap and class limit. */
+    private BigDecimal redistributedValue;
     private BigDecimal score;
     private BigDecimal ceilingPrice;
     private BigDecimal ceilingDistancePercentage;

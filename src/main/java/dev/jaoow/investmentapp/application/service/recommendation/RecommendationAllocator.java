@@ -7,87 +7,95 @@ import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
+/**
+ * Splits a contribution among purchasable candidates without ever exceeding a candidate's projected gap, its class
+ * remaining limit or the contribution itself. Cash that cannot be used under those limits stays as residual.
+ */
 @Component
 public class RecommendationAllocator {
 
-    public List<RecommendationAllocation> allocate(BigDecimal amount, List<PurchaseCandidate> candidates,
-                                                   Map<AssetCategory, BigDecimal> categoryHeadroom) {
-        List<MutableAllocation> allocations = candidates.stream()
-                .filter(candidate -> candidate.targetGapAmount().compareTo(candidate.price()) >= 0)
-                .filter(candidate -> categoryHeadroom.getOrDefault(candidate.category(), BigDecimal.ZERO)
-                        .compareTo(candidate.price()) >= 0)
-                .sorted(Comparator.comparing(PurchaseCandidate::targetGapAmount).reversed()
-                        .thenComparing((left, right) -> left.price().multiply(right.ceiling())
-                                .compareTo(right.price().multiply(left.ceiling())))
-                        .thenComparing(PurchaseCandidate::tickerSymbol))
-                .map(MutableAllocation::new)
-                .collect(ArrayList::new, ArrayList::add, ArrayList::addAll);
+    public AllocationResult allocate(BigDecimal amount, List<PurchaseCandidate> candidates,
+                                     Map<AssetCategory, BigDecimal> categoryHeadroom) {
+        return allocate(amount, candidates, categoryHeadroom, RecommendationOrder.exact());
+    }
 
+    public AllocationResult allocate(BigDecimal amount, List<PurchaseCandidate> candidates,
+                                     Map<AssetCategory, BigDecimal> categoryHeadroom,
+                                     Comparator<PurchaseCandidate> order) {
+        List<MutableAllocation> ranked = candidates.stream().sorted(order).map(MutableAllocation::new).toList();
+        Map<AssetCategory, BigDecimal> categoryRemaining = new HashMap<>();
+        ranked.forEach(entry -> categoryRemaining.putIfAbsent(entry.category(),
+                categoryHeadroom.getOrDefault(entry.category(), BigDecimal.ZERO).max(BigDecimal.ZERO)));
+
+        List<MutableAllocation> active = ranked.stream()
+                .filter(entry -> fitsOneUnit(entry, categoryRemaining))
+                .toList();
         Map<AssetCategory, MutableGroup> groups = new LinkedHashMap<>();
-        for (MutableAllocation entry : allocations) {
-            groups.computeIfAbsent(entry.candidate.category(), category ->
-                    new MutableGroup(categoryHeadroom.get(category))).add(entry);
+        for (MutableAllocation entry : active) {
+            groups.computeIfAbsent(entry.category(), category ->
+                    new MutableGroup(categoryRemaining.get(category))).add(entry);
         }
         distributeGroupBudgets(amount, new ArrayList<>(groups.values()));
+
         BigDecimal remaining = amount;
-        Map<AssetCategory, BigDecimal> categoryRemaining = new LinkedHashMap<>(categoryHeadroom);
         for (MutableGroup group : groups.values()) {
             for (MutableAllocation entry : group.entries) {
                 BigDecimal share = group.budget.multiply(entry.candidate.targetGapAmount())
                         .divide(group.totalGap, 12, RoundingMode.DOWN);
                 BigDecimal spendLimit = share.min(entry.remainingCapacity).min(remaining)
-                        .min(categoryRemaining.get(entry.candidate.category()));
-                BigDecimal quantity = integerUnits(spendLimit, entry.candidate.price());
-                entry.add(quantity);
-                BigDecimal spent = quantity.multiply(entry.candidate.price());
+                        .min(categoryRemaining.get(entry.category()));
+                BigDecimal spent = entry.addRebalancing(integerUnits(spendLimit, entry.candidate.price()));
                 remaining = remaining.subtract(spent);
-                categoryRemaining.compute(entry.candidate.category(), (category, value) -> value.subtract(spent));
+                categoryRemaining.merge(entry.category(), spent, BigDecimal::subtract);
             }
         }
-        allocateResidualByPriority(allocations, remaining, categoryRemaining);
 
-        return allocations.stream()
-                .filter(entry -> entry.quantity.compareTo(BigDecimal.ZERO) > 0)
-                .map(entry -> new RecommendationAllocation(entry.candidate, entry.quantity, entry.allocatedValue))
-                .toList();
+        // Step 5: one unit at a time to the candidate with the largest remaining gap that still fits, so a larger
+        // gap never ends with less money than a smaller one at the same price. Exact ties follow the ranking.
+        while (true) {
+            MutableAllocation best = null;
+            for (MutableAllocation entry : active) {
+                if (entry.candidate.price().compareTo(remaining) > 0 || !fitsOneUnit(entry, categoryRemaining)) continue;
+                if (best == null || entry.remainingCapacity.compareTo(best.remainingCapacity) > 0) best = entry;
+            }
+            if (best == null) break;
+            BigDecimal spent = best.addRedistributed(BigDecimal.ONE);
+            remaining = remaining.subtract(spent);
+            categoryRemaining.merge(best.category(), spent, BigDecimal::subtract);
+        }
+
+        Map<String, BigDecimal> capacity = new LinkedHashMap<>();
+        ranked.forEach(entry -> capacity.put(entry.candidate.tickerSymbol(), capacityLeft(entry, categoryRemaining)));
+        return new AllocationResult(
+                ranked.stream()
+                        .filter(entry -> entry.quantity.signum() > 0)
+                        .map(MutableAllocation::toAllocation)
+                        .toList(),
+                remaining,
+                residualReason(remaining, ranked, capacity),
+                capacity);
     }
 
-    public List<RecommendationAllocation> allocateResidual(BigDecimal amount, List<PurchaseCandidate> candidates,
-                                                            List<RecommendationAllocation> rebalanced) {
-        Map<String, MutableAllocation> allocations = new LinkedHashMap<>();
-        for (PurchaseCandidate candidate : candidates) {
-            allocations.put(candidate.tickerSymbol(), new MutableAllocation(candidate));
-        }
-        BigDecimal remaining = amount;
-        for (RecommendationAllocation allocation : rebalanced) {
-            allocations.get(allocation.candidate().tickerSymbol()).add(allocation.quantity());
-            remaining = remaining.subtract(allocation.estimatedValue());
-        }
-        BigDecimal budget = remaining;
-        BigDecimal targets = candidates.stream().map(PurchaseCandidate::targetPercentage)
-                .reduce(BigDecimal.ZERO, BigDecimal::add);
-        if (targets.signum() > 0) {
-            for (MutableAllocation entry : allocations.values()) {
-                BigDecimal share = budget.multiply(entry.candidate.targetPercentage())
-                        .divide(targets, 12, RoundingMode.DOWN).min(remaining);
-                BigDecimal quantity = integerUnits(share, entry.candidate.price());
-                entry.add(quantity);
-                remaining = remaining.subtract(quantity.multiply(entry.candidate.price()));
-            }
-        }
-        for (MutableAllocation entry : allocations.values()) {
-            BigDecimal quantity = integerUnits(remaining, entry.candidate.price());
-            entry.add(quantity);
-            remaining = remaining.subtract(quantity.multiply(entry.candidate.price()));
-        }
-        return allocations.values().stream()
-                .filter(entry -> entry.quantity.signum() > 0)
-                .map(entry -> new RecommendationAllocation(entry.candidate, entry.quantity, entry.allocatedValue))
-                .toList();
+    private ResidualReason residualReason(BigDecimal remaining, List<MutableAllocation> ranked,
+                                          Map<String, BigDecimal> capacity) {
+        if (remaining.signum() <= 0) return null;
+        if (ranked.isEmpty()) return ResidualReason.NO_ELIGIBLE_ASSETS;
+        boolean unitFitsSomeGap = ranked.stream().anyMatch(entry ->
+                capacity.get(entry.candidate.tickerSymbol()).compareTo(entry.candidate.price()) >= 0);
+        return unitFitsSomeGap ? ResidualReason.INSUFFICIENT_FOR_UNIT : ResidualReason.NO_GAP_AVAILABLE;
+    }
+
+    private boolean fitsOneUnit(MutableAllocation entry, Map<AssetCategory, BigDecimal> categoryRemaining) {
+        return capacityLeft(entry, categoryRemaining).compareTo(entry.candidate.price()) >= 0;
+    }
+
+    private BigDecimal capacityLeft(MutableAllocation entry, Map<AssetCategory, BigDecimal> categoryRemaining) {
+        return entry.remainingCapacity.min(categoryRemaining.get(entry.category())).max(BigDecimal.ZERO);
     }
 
     private void distributeGroupBudgets(BigDecimal amount, List<MutableGroup> active) {
@@ -113,18 +121,8 @@ public class RecommendationAllocator {
         return budget.multiply(gap).divide(totalGap, 12, RoundingMode.DOWN);
     }
 
-    private void allocateResidualByPriority(List<MutableAllocation> active, BigDecimal remaining,
-                                            Map<AssetCategory, BigDecimal> categoryRemaining) {
-        BigDecimal residual = remaining;
-        for (MutableAllocation entry : active) {
-            BigDecimal spendLimit = residual.min(entry.remainingCapacity)
-                    .min(categoryRemaining.get(entry.candidate.category()));
-            BigDecimal quantity = integerUnits(spendLimit, entry.candidate.price());
-            entry.add(quantity);
-            BigDecimal spent = quantity.multiply(entry.candidate.price());
-            residual = residual.subtract(spent);
-            categoryRemaining.compute(entry.candidate.category(), (category, value) -> value.subtract(spent));
-        }
+    private BigDecimal integerUnits(BigDecimal amount, BigDecimal unitPrice) {
+        return amount.divideToIntegralValue(unitPrice).setScale(0, RoundingMode.DOWN);
     }
 
     private static final class MutableGroup {
@@ -147,29 +145,45 @@ public class RecommendationAllocator {
         }
     }
 
-    private BigDecimal integerUnits(BigDecimal amount, BigDecimal unitPrice) {
-        return amount.divideToIntegralValue(unitPrice).setScale(0, RoundingMode.DOWN);
-    }
-
     private static final class MutableAllocation {
         private final PurchaseCandidate candidate;
         private BigDecimal remainingCapacity;
         private BigDecimal quantity = BigDecimal.ZERO;
-        private BigDecimal allocatedValue = BigDecimal.ZERO;
+        private BigDecimal rebalancingValue = BigDecimal.ZERO;
+        private BigDecimal redistributedValue = BigDecimal.ZERO;
 
         private MutableAllocation(PurchaseCandidate candidate) {
             this.candidate = candidate;
-            this.remainingCapacity = candidate.targetGapAmount();
+            this.remainingCapacity = candidate.targetGapAmount().max(BigDecimal.ZERO);
         }
 
-        private void add(BigDecimal additionalQuantity) {
-            if (additionalQuantity.compareTo(BigDecimal.ZERO) <= 0) {
-                return;
-            }
-            BigDecimal addedValue = additionalQuantity.multiply(candidate.price());
-            quantity = quantity.add(additionalQuantity);
-            allocatedValue = allocatedValue.add(addedValue);
-            remainingCapacity = remainingCapacity.subtract(addedValue);
+        private AssetCategory category() {
+            return candidate.category();
+        }
+
+        private BigDecimal addRebalancing(BigDecimal units) {
+            BigDecimal value = add(units);
+            rebalancingValue = rebalancingValue.add(value);
+            return value;
+        }
+
+        private BigDecimal addRedistributed(BigDecimal units) {
+            BigDecimal value = add(units);
+            redistributedValue = redistributedValue.add(value);
+            return value;
+        }
+
+        private BigDecimal add(BigDecimal units) {
+            if (units.signum() <= 0) return BigDecimal.ZERO;
+            BigDecimal value = units.multiply(candidate.price());
+            quantity = quantity.add(units);
+            remainingCapacity = remainingCapacity.subtract(value);
+            return value;
+        }
+
+        private RecommendationAllocation toAllocation() {
+            return new RecommendationAllocation(candidate, quantity, rebalancingValue.add(redistributedValue),
+                    rebalancingValue, redistributedValue);
         }
     }
 }

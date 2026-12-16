@@ -180,29 +180,28 @@ public class SuggestionService {
         List<PurchaseCandidate> candidates = buildCandidates(
                 normalizedTargets, preferences, quantities, quotes, currentPortfolioValue,
                 projectedPortfolioValue, categories);
-        candidates.sort(Comparator.comparing(PurchaseCandidate::targetGapAmount).reversed()
-                .thenComparing((left, right) -> left.price().multiply(right.ceiling())
-                        .compareTo(right.price().multiply(left.ceiling())))
-                .thenComparing(PurchaseCandidate::tickerSymbol));
         BigDecimal largestGap = candidates.stream().map(PurchaseCandidate::targetGapAmount)
                 .max(BigDecimal::compareTo).orElse(BigDecimal.ZERO);
-        List<RecommendationAllocation> rebalanced = recommendationAllocator.allocate(request.getAmount(), candidates, categoryHeadroom);
-        Map<String, BigDecimal> rebalancedValues = rebalanced.stream().collect(Collectors.toMap(
-                allocation -> allocation.candidate().tickerSymbol(), RecommendationAllocation::estimatedValue));
-        List<RecommendationAllocation> allocations = recommendationAllocator.allocateResidual(request.getAmount(), candidates, rebalanced);
+        AllocationResult result = recommendationAllocator.allocate(request.getAmount(), candidates, categoryHeadroom);
+        List<RecommendationAllocation> allocations = result.allocations();
         Set<String> allocatedSymbols = allocations.stream()
                 .map(allocation -> allocation.candidate().tickerSymbol())
                 .collect(Collectors.toCollection(HashSet::new));
-        BigDecimal remainingAmount = request.getAmount().subtract(allocations.stream()
-                .map(RecommendationAllocation::estimatedValue)
-                .reduce(BigDecimal.ZERO, BigDecimal::add));
-        for (PurchaseCandidate candidate : candidates) {
-            if (!allocatedSymbols.contains(candidate.tickerSymbol())) {
-                if (remainingAmount.compareTo(candidate.price()) < 0) {
-                    excluded.add(new ExcludedSuggestionResponse(candidate.tickerSymbol(),
-                            "O aporte/saldo restante não é suficiente para comprar uma unidade inteira."));
-                }
+        BigDecimal remainingAmount = result.remainingAmount();
+        candidates.stream().sorted(RecommendationOrder.exact()).forEach(candidate -> {
+            if (allocatedSymbols.contains(candidate.tickerSymbol())) return;
+            if (result.remainingCapacity().get(candidate.tickerSymbol()).compareTo(candidate.price()) < 0) {
+                excluded.add(new ExcludedSuggestionResponse(candidate.tickerSymbol(),
+                        "Meta do ativo ou limite da classe já atingido; o gap restante não comporta uma unidade inteira."));
+            } else if (remainingAmount.compareTo(candidate.price()) < 0) {
+                excluded.add(new ExcludedSuggestionResponse(candidate.tickerSymbol(),
+                        "O aporte/saldo restante não é suficiente para comprar uma unidade inteira."));
             }
+        });
+        ResidualReason residualReason = result.residualReason();
+        if (residualReason == ResidualReason.NO_ELIGIBLE_ASSETS && excluded.stream().anyMatch(item ->
+                item.getReason().startsWith("Cotação acima") || item.getReason().startsWith("Cotação indisponível"))) {
+            residualReason = ResidualReason.ABOVE_CEILING;
         }
 
         SuggestionResponse response = new SuggestionResponse();
@@ -211,10 +210,11 @@ public class SuggestionService {
                 .map(RecommendationAllocation::estimatedValue)
                 .reduce(BigDecimal.ZERO, BigDecimal::add));
         response.setRemainingAmount(remainingAmount);
+        response.setRemainingReasonCode(residualReason == null ? null : residualReason.name());
+        response.setRemainingReason(residualReason == null ? null : residualReason.message());
         response.setCurrency(marketCurrency);
         response.setItems(allocations.stream()
-                .map(allocation -> toResponse(allocation, quotes.get(allocation.candidate().tickerSymbol()), largestGap,
-                        rebalancedValues.getOrDefault(allocation.candidate().tickerSymbol(), BigDecimal.ZERO)))
+                .map(allocation -> toResponse(allocation, quotes.get(allocation.candidate().tickerSymbol()), largestGap))
                 .toList());
         response.setExcludedAssets(excluded);
         boolean configurationRequired = targetPercentages.isEmpty();
@@ -309,8 +309,7 @@ public class SuggestionService {
         return candidates;
     }
 
-    private SuggestionItemResponse toResponse(RecommendationAllocation allocation, MarketQuote quote, BigDecimal largestGap,
-                                              BigDecimal rebalancedValue) {
+    private SuggestionItemResponse toResponse(RecommendationAllocation allocation, MarketQuote quote, BigDecimal largestGap) {
         PurchaseCandidate candidate = allocation.candidate();
         SuggestionItemResponse item = new SuggestionItemResponse();
         item.setTickerSymbol(candidate.tickerSymbol());
@@ -318,6 +317,8 @@ public class SuggestionService {
         item.setQuantity(allocation.quantity());
         item.setUnitPrice(candidate.price());
         item.setEstimatedValue(allocation.estimatedValue());
+        item.setRebalancingValue(allocation.rebalancingValue());
+        item.setRedistributedValue(allocation.redistributedValue());
         item.setScore(largestGap.signum() == 0 ? BigDecimal.ZERO
                 : candidate.targetGapAmount().divide(largestGap, 8, RoundingMode.HALF_UP));
         item.setCeilingPrice(candidate.ceiling());
@@ -327,9 +328,9 @@ public class SuggestionService {
         item.setTargetPercentage(candidate.targetPercentage().setScale(2, RoundingMode.HALF_UP));
         item.setProjectedGapPercentage(candidate.projectedGapPercentage());
         List<String> reasons = new ArrayList<>(candidate.reasons());
-        BigDecimal residualValue = allocation.estimatedValue().subtract(rebalancedValue);
-        if (residualValue.signum() > 0) {
-            reasons.add("Redistribuição do saldo: " + residualValue.toPlainString() + " " + quote.currency() + ".");
+        if (allocation.redistributedValue().signum() > 0) {
+            reasons.add("Redistribuição do saldo: " + allocation.redistributedValue().toPlainString()
+                    + " " + quote.currency() + ", sem ultrapassar o gap.");
         }
         item.setReasons(reasons);
         item.setQuoteProvider(quote.provider());

@@ -18,27 +18,27 @@ class RecommendationAllocatorTests {
         PurchaseCandidate abc = candidate("ABC", "10", "60", "0");
         PurchaseCandidate xyz = candidate("XYZ", "10", "40", "90");
 
-        List<RecommendationAllocation> result = allocate(new BigDecimal("100"), List.of(xyz, abc));
+        AllocationResult result = allocate(new BigDecimal("100"), List.of(xyz, abc));
 
-        assertEquals(List.of("ABC", "XYZ"), result.stream().map(a -> a.candidate().tickerSymbol()).toList());
+        assertEquals(List.of("ABC", "XYZ"), result.allocations().stream().map(a -> a.candidate().tickerSymbol()).toList());
         assertEquals(new BigDecimal("6"), quantityFor(result, "ABC"));
         assertEquals(new BigDecimal("4"), quantityFor(result, "XYZ"));
     }
 
     @Test
     void breaksEqualGapTiesUsingUnsaturatedDiscountThenTicker() {
-        List<RecommendationAllocation> result = allocate(new BigDecimal("90"), List.of(
+        AllocationResult result = allocate(new BigDecimal("90"), List.of(
                 candidate("ABC", "10", "30", "40"),
                 candidate("XYZ", "10", "30", "80"),
                 candidate("DEF", "10", "30", "80")));
 
         assertEquals(List.of("DEF", "XYZ", "ABC"),
-                result.stream().map(a -> a.candidate().tickerSymbol()).toList());
+                result.allocations().stream().map(a -> a.candidate().tickerSymbol()).toList());
     }
 
     @Test
     void allocatesEachCappedGapBeforeLeavingResidual() {
-        List<RecommendationAllocation> result = allocate(new BigDecimal("200"), List.of(
+        AllocationResult result = allocate(new BigDecimal("200"), List.of(
                 candidate("ABC", "50", "60", "20"),
                 candidate("XYZ", "50", "60", "10")));
 
@@ -49,7 +49,7 @@ class RecommendationAllocatorTests {
 
     @Test
     void usesResidualForTheHighestPriorityThatCanAffordAUnit() {
-        List<RecommendationAllocation> result = allocate(new BigDecimal("150"), List.of(
+        AllocationResult result = allocate(new BigDecimal("150"), List.of(
                 candidate("ABC", "100", "500", "20"),
                 candidate("XYZ", "50", "400", "80")));
 
@@ -60,26 +60,64 @@ class RecommendationAllocatorTests {
 
     @Test
     void leavesBudgetAsResidualWhenNoWholeUnitFits() {
-        List<RecommendationAllocation> result = allocate(
+        AllocationResult result = allocate(
                 new BigDecimal("90"),
                 List.of(candidate("ABC", "100", "500", "1.0")));
 
-        assertEquals(0, result.size());
+        assertEquals(0, result.allocations().size());
+        assertEquals(new BigDecimal("90"), result.remainingAmount());
+        assertEquals(ResidualReason.INSUFFICIENT_FOR_UNIT, result.residualReason());
     }
 
     @Test
     void neverAllocatesBeyondTargetHeadroomOrBudget() {
-        List<RecommendationAllocation> result = allocate(
+        // "Sem ultrapassar alvo": gap 60, price 50 -> at most one unit, 150 stays as residual.
+        AllocationResult result = allocate(
                 new BigDecimal("200"),
                 List.of(candidate("ABC", "50", "60", "1.0")));
 
         assertEquals(new BigDecimal("1"), quantityFor(result, "ABC"));
         assertEquals(new BigDecimal("50"), totalValue(result));
+        assertEquals(new BigDecimal("150"), result.remainingAmount());
+        assertEquals(ResidualReason.NO_GAP_AVAILABLE, result.residualReason());
+    }
+
+    @Test
+    void reportsRebalancingAndRedistributedValuesSeparately() {
+        AllocationResult result = allocate(new BigDecimal("150"), List.of(
+                candidate("ABC", "100", "500", "20"),
+                candidate("XYZ", "50", "400", "80")));
+
+        RecommendationAllocation abc = allocationFor(result, "ABC");
+        RecommendationAllocation xyz = allocationFor(result, "XYZ");
+        assertEquals(0, abc.rebalancingValue().signum());
+        assertEquals(0, new BigDecimal("100").compareTo(abc.redistributedValue()));
+        assertEquals(0, new BigDecimal("50").compareTo(xyz.rebalancingValue()));
+        assertEquals(0, xyz.redistributedValue().signum());
+    }
+
+    @Test
+    void leavesResidualWhenClassLimitIsReachedInsteadOfExceedingIt() {
+        AllocationResult result = allocator.allocate(new BigDecimal("100"), List.of(
+                        candidate("ABC", AssetCategory.EQUITIES, "10", "100", "20")),
+                Map.of(AssetCategory.EQUITIES, new BigDecimal("30")));
+
+        assertEquals(new BigDecimal("3"), quantityFor(result, "ABC"));
+        assertEquals(0, new BigDecimal("70").compareTo(result.remainingAmount()));
+        assertEquals(ResidualReason.NO_GAP_AVAILABLE, result.residualReason());
+    }
+
+    @Test
+    void reportsNoEligibleAssetsWhenThereAreNoCandidates() {
+        AllocationResult result = allocate(new BigDecimal("100"), List.of());
+
+        assertEquals(ResidualReason.NO_ELIGIBLE_ASSETS, result.residualReason());
+        assertEquals(new BigDecimal("100"), result.remainingAmount());
     }
 
     @Test
     void sharesClassHeadroomAndRedistributesToOtherClasses() {
-        List<RecommendationAllocation> result = allocator.allocate(new BigDecimal("100"), List.of(
+        AllocationResult result = allocator.allocate(new BigDecimal("100"), List.of(
                         candidate("ABC", AssetCategory.EQUITIES, "10", "100", "20"),
                         candidate("DEF", AssetCategory.EQUITIES, "10", "100", "10"),
                         candidate("XYZ", AssetCategory.REAL_ESTATE_FUNDS, "10", "100", "10")),
@@ -91,7 +129,7 @@ class RecommendationAllocatorTests {
         assertEquals(new BigDecimal("6"), quantityFor(result, "XYZ"));
     }
 
-    private List<RecommendationAllocation> allocate(BigDecimal amount, List<PurchaseCandidate> candidates) {
+    private AllocationResult allocate(BigDecimal amount, List<PurchaseCandidate> candidates) {
         return allocator.allocate(amount, candidates, Map.of(AssetCategory.EQUITIES, new BigDecimal("100000")));
     }
 
@@ -116,16 +154,23 @@ class RecommendationAllocatorTests {
         );
     }
 
-    private BigDecimal quantityFor(List<RecommendationAllocation> result, String ticker) {
-        return result.stream()
+    private RecommendationAllocation allocationFor(AllocationResult result, String ticker) {
+        return result.allocations().stream()
+                .filter(allocation -> allocation.candidate().tickerSymbol().equals(ticker))
+                .findFirst()
+                .orElseThrow();
+    }
+
+    private BigDecimal quantityFor(AllocationResult result, String ticker) {
+        return result.allocations().stream()
                 .filter(allocation -> allocation.candidate().tickerSymbol().equals(ticker))
                 .map(RecommendationAllocation::quantity)
                 .findFirst()
                 .orElse(BigDecimal.ZERO);
     }
 
-    private BigDecimal totalValue(List<RecommendationAllocation> result) {
-        return result.stream()
+    private BigDecimal totalValue(AllocationResult result) {
+        return result.allocations().stream()
                 .map(RecommendationAllocation::estimatedValue)
                 .reduce(BigDecimal.ZERO, BigDecimal::add);
     }

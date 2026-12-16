@@ -214,7 +214,7 @@ class SuggestionIntegrationTests {
 
     @Test
     @WithMockUser(username = "suggestion-owner@example.com", roles = "USER")
-    void redistributesUnusedCashAfterRebalancingWithoutAddingARebalancingReason() throws Exception {
+    void keepsUnusedCashAsResidualInsteadOfExceedingTheTargetGap() throws Exception {
         configureTwoAssets("50", "50", "60", "50");
         mockQuotes("60", "0", "50", "0");
         mockMvc.perform(post("/v1/portfolio/{id}/recommendations/calculate", portfolioId)
@@ -222,18 +222,23 @@ class SuggestionIntegrationTests {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.recommendations.length()").value(1))
                 .andExpect(jsonPath("$.recommendations[0].ticker").value("XYZ"))
-                .andExpect(jsonPath("$.recommendations[0].suggestedAmount").value(100))
+                .andExpect(jsonPath("$.recommendations[0].suggestedAmount").value(50))
+                .andExpect(jsonPath("$.recommendations[0].rebalancingAmount").value(50))
+                .andExpect(jsonPath("$.recommendations[0].redistributedAmount").value(0))
                 .andExpect(jsonPath("$.recommendations[0].explanation").value(
                         org.hamcrest.Matchers.not(org.hamcrest.Matchers.hasItem(
-                                org.hamcrest.Matchers.containsString("Rebalanceamento:")))))
-                .andExpect(jsonPath("$.recommendations[0].explanation").value(
-                        org.hamcrest.Matchers.hasItem(org.hamcrest.Matchers.containsString("Redistribuição do saldo: 50"))))
-                .andExpect(jsonPath("$.remainingAmount").value(0));
+                                org.hamcrest.Matchers.containsString("Redistribuição do saldo")))))
+                .andExpect(jsonPath("$.remainingAmount").value(50))
+                .andExpect(jsonPath("$.remainingReasonCode").value("NO_GAP_AVAILABLE"))
+                .andExpect(jsonPath("$.remainingReason").value(org.hamcrest.Matchers.containsString("gap disponível")))
+                .andExpect(jsonPath("$.excludedAssets[0].tickerSymbol").value("ABC"))
+                .andExpect(jsonPath("$.excludedAssets[0].reason").value(
+                        org.hamcrest.Matchers.containsString("Meta do ativo ou limite da classe")));
     }
 
     @Test
     @WithMockUser(username = "suggestion-owner@example.com", roles = "USER")
-    void investsResidualEvenWhenTheOnlyPurchasableAssetHasNoGap() throws Exception {
+    void keepsTheContributionAsResidualWhenTheOnlyPurchasableAssetHasNoGap() throws Exception {
         configureTwoAssets("60", "40", "10", "9");
         mockQuotes("10", "0", "10", "0");
         mockMvc.perform(post("/v1/portfolio/{id}/movement", portfolioId)
@@ -243,13 +248,10 @@ class SuggestionIntegrationTests {
         mockMvc.perform(post("/v1/portfolio/{id}/recommendations/calculate", portfolioId)
                         .contentType(MediaType.APPLICATION_JSON).content("{\"investmentAmount\":100}"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.recommendations.length()").value(1))
-                .andExpect(jsonPath("$.recommendations[0].ticker").value("ABC"))
-                .andExpect(jsonPath("$.recommendations[0].suggestedAmount").value(100))
-                .andExpect(jsonPath("$.recommendations[0].score").value(0))
-                .andExpect(jsonPath("$.recommendations[0].explanation").value(
-                        org.hamcrest.Matchers.hasItem(org.hamcrest.Matchers.containsString("Redistribuição do saldo: 100"))))
-                .andExpect(jsonPath("$.remainingAmount").value(0));
+                .andExpect(jsonPath("$.recommendations").isEmpty())
+                .andExpect(jsonPath("$.allocatedAmount").value(0))
+                .andExpect(jsonPath("$.remainingAmount").value(100))
+                .andExpect(jsonPath("$.remainingReasonCode").value("NO_GAP_AVAILABLE"));
     }
 
     @Test
@@ -263,8 +265,8 @@ class SuggestionIntegrationTests {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.recommendations.length()").value(1))
                 .andExpect(jsonPath("$.recommendations[0].ticker").value("XYZ"))
-                .andExpect(jsonPath("$.recommendations[0].suggestedAmount").value(100))
-                .andExpect(jsonPath("$.remainingAmount").value(0))
+                .andExpect(jsonPath("$.recommendations[0].suggestedAmount").value(40))
+                .andExpect(jsonPath("$.remainingAmount").value(60))
                 .andExpect(jsonPath("$.excludedAssets[0].tickerSymbol").value("ABC"));
     }
 
@@ -382,7 +384,7 @@ class SuggestionIntegrationTests {
         mockMvc.perform(put("/v1/portfolio/{id}/contribution-eligibility", portfolioId)
                         .contentType(MediaType.APPLICATION_JSON).content("{\"assets\":{\"ABC\":false}}"))
                 .andExpect(status().isOk());
-        assertOnlyXyzReceivesFullContribution();
+        assertOnlyXyzReceives("1000", "0");
 
         mockMvc.perform(put("/v1/portfolio/{id}/assets/ABC/ceiling", portfolioId)
                         .contentType(MediaType.APPLICATION_JSON).content("{\"priceCeiling\":9}"))
@@ -390,7 +392,8 @@ class SuggestionIntegrationTests {
         mockMvc.perform(put("/v1/portfolio/{id}/contribution-eligibility", portfolioId)
                         .contentType(MediaType.APPLICATION_JSON).content("{\"assets\":{\"ABC\":true}}"))
                 .andExpect(status().isOk());
-        assertOnlyXyzReceivesFullContribution();
+        // ABC enabled but above its ceiling keeps EQUITIES in the target base: XYZ only fills its own gap.
+        assertOnlyXyzReceives("500", "500");
         assertEquals(0, categoryAllocationRepository.findByPortfolioId(portfolioId).stream()
                 .filter(category -> category.getCategory() == AssetCategory.REAL_ESTATE_FUNDS)
                 .findFirst().orElseThrow().getTargetPercentage().compareTo(new BigDecimal("50")));
@@ -446,14 +449,14 @@ class SuggestionIntegrationTests {
                 .andExpect(jsonPath("$.excludedAssets.length()").value(2));
     }
 
-    private void assertOnlyXyzReceivesFullContribution() throws Exception {
+    private void assertOnlyXyzReceives(String amount, String residual) throws Exception {
         mockMvc.perform(post("/v1/portfolio/{id}/recommendations/calculate", portfolioId)
                         .contentType(MediaType.APPLICATION_JSON).content("{\"investmentAmount\":1000}"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.recommendations.length()").value(1))
                 .andExpect(jsonPath("$.recommendations[0].ticker").value("XYZ"))
-                .andExpect(jsonPath("$.recommendations[0].suggestedAmount").value(1000))
-                .andExpect(jsonPath("$.remainingAmount").value(0));
+                .andExpect(jsonPath("$.recommendations[0].suggestedAmount").value(new BigDecimal(amount).intValue()))
+                .andExpect(jsonPath("$.remainingAmount").value(new BigDecimal(residual).intValue()));
     }
 
     private void assertGapBasedDistribution() throws Exception {
@@ -573,7 +576,8 @@ class SuggestionIntegrationTests {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.recommendations.length()").value(1))
                 .andExpect(jsonPath("$.recommendations[0].ticker").value("XYZ"))
-                .andExpect(jsonPath("$.recommendations[0].suggestedAmount").value(100))
+                .andExpect(jsonPath("$.recommendations[0].suggestedAmount").value(50))
+                .andExpect(jsonPath("$.remainingAmount").value(50))
                 .andExpect(jsonPath("$.excludedAssets[0].tickerSymbol").value("ABC"));
     }
 
