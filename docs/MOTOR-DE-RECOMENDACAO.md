@@ -23,7 +23,9 @@ As metas originais **não são alteradas**. Cada classe com pelo menos um ativo 
 
 O gap é medido **antes de distribuir o aporte**, supondo o aporte inteiro no valor projetado. Um ativo acima de sua meta ajustada atual ainda pode ter gap positivo quando o aporte aumenta a base. O gráfico da tela compara a carteira inteira com as metas originais, incluindo o saldo residual em caixa. Aplicar a sugestão pode aumentar o desvio em relação às metas globais.
 
-As cotações devem estar disponíveis, na moeda do mercado e dentro da idade máxima configurada. Se faltar uma cotação válida para uma posição existente, a simulação retorna erro porque o patrimônio não pode ser calculado. Um ativo sem posição e com cotação indisponível é excluído da compra, com motivo informado. A resposta informa provedor e horário da cotação de cada sugestão.
+As cotações devem estar disponíveis, na moeda do mercado e dentro da idade máxima configurada. Se faltar uma cotação válida para uma posição existente, a simulação retorna erro `503 MARKET_DATA_UNAVAILABLE` porque o patrimônio não pode ser calculado; a mensagem e `details.tickers` listam todos os tickers afetados, e nenhum preço é estimado. Um ativo sem posição e com cotação indisponível é excluído da compra, com motivo informado. A resposta informa provedor e horário da cotação de cada sugestão.
+
+> Melhoria futura (não implementada): permitir valorizar ao custo médio uma posição sem cotação válida, com aviso explícito na resposta, em vez de bloquear a simulação.
 
 ## Filtros e ordenação
 

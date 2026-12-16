@@ -605,6 +605,35 @@ class SuggestionIntegrationTests {
 
     @Test
     @WithMockUser(username = "suggestion-owner@example.com", roles = "USER")
+    void listsEveryHeldTickerWithoutAValidQuoteAndNeverInventsAPrice() throws Exception {
+        configureTwoAssets("50", "50", "100", "100");
+        mockQuotes("10", "0", "10", "0");
+        for (String ticker : List.of("ABC", "XYZ")) {
+            mockMvc.perform(post("/v1/portfolio/{id}/movement", portfolioId)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("""
+                                    {"tickerSymbol":"%s","quantity":1,"price":10,"type":"BUY","date":"2020-01-01"}
+                                    """.formatted(ticker)))
+                    .andExpect(status().isCreated());
+        }
+        Instant old = Instant.now().minusSeconds(3600);
+        given(marketQuoteProvider.getQuote("ABC")).willReturn(new MarketQuote(
+                "ABC", "ABC", BigDecimal.TEN, "BRL", BigDecimal.ZERO, old, old, "test"));
+        given(marketQuoteProvider.getQuote("XYZ")).willThrow(
+                new dev.jaoow.investmentapp.application.exception.MarketDataUnavailableException("No quote for XYZ."));
+
+        mockMvc.perform(post("/v1/portfolio/{id}/recommendations/calculate", portfolioId)
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"investmentAmount\":100}"))
+                .andExpect(status().isServiceUnavailable())
+                .andExpect(jsonPath("$.code").value("MARKET_DATA_UNAVAILABLE"))
+                .andExpect(jsonPath("$.message").value(org.hamcrest.Matchers.allOf(
+                        org.hamcrest.Matchers.containsString("ABC"), org.hamcrest.Matchers.containsString("XYZ"))))
+                .andExpect(jsonPath("$.details.tickers").value(org.hamcrest.Matchers.contains("ABC", "XYZ")))
+                .andExpect(jsonPath("$.recommendations").doesNotExist());
+    }
+
+    @Test
+    @WithMockUser(username = "suggestion-owner@example.com", roles = "USER")
     void storesCeilingPerPortfolioAndValidatesPositivePrice() throws Exception {
         mockMvc.perform(put("/v1/portfolio/{id}/assets/ABC/ceiling", portfolioId)
                         .contentType(MediaType.APPLICATION_JSON)

@@ -7,6 +7,7 @@ import dev.jaoow.investmentapp.application.dto.response.SuggestionResponse;
 import dev.jaoow.investmentapp.application.exception.MarketDataUnavailableException;
 import dev.jaoow.investmentapp.application.exception.InvalidCurrencyException;
 import dev.jaoow.investmentapp.application.exception.PortfolioNotFoundException;
+import dev.jaoow.investmentapp.application.exception.PositionQuotesUnavailableException;
 import dev.jaoow.investmentapp.application.model.AssetConsolidation;
 import dev.jaoow.investmentapp.application.model.MarketQuote;
 import dev.jaoow.investmentapp.application.service.MarketQuoteLoader;
@@ -123,7 +124,7 @@ public class SuggestionService {
                 }
             }
         });
-        Map<String, MarketQuote> quotes = new HashMap<>(loadFreshQuotes(portfolio.getMarketCode(), quantities.keySet(), marketCurrency));
+        Map<String, MarketQuote> quotes = new HashMap<>(loadPositionQuotes(portfolio.getMarketCode(), quantities.keySet(), marketCurrency));
         Set<String> unheldSymbols = new HashSet<>(quoteSymbols);
         unheldSymbols.removeAll(quantities.keySet());
         try {
@@ -242,6 +243,27 @@ public class SuggestionService {
             }
         }
         return targets;
+    }
+
+    /** Held positions must all be valued with a fresh quote; every failing ticker is reported at once. */
+    private Map<String, MarketQuote> loadPositionQuotes(String marketCode, Set<String> symbols, String currency) {
+        try {
+            return loadFreshQuotes(marketCode, symbols, currency);
+        } catch (MarketDataUnavailableException batchFailure) {
+            log.warn("Unable to load position quotes in batch; checking positions individually", batchFailure);
+        }
+        Map<String, MarketQuote> quotes = new HashMap<>();
+        List<String> unavailable = new ArrayList<>();
+        symbols.stream().sorted().forEach(symbol -> {
+            try {
+                quotes.putAll(loadFreshQuotes(marketCode, Set.of(symbol), currency));
+            } catch (MarketDataUnavailableException exception) {
+                log.warn("Quote unavailable for held position {}", symbol, exception);
+                unavailable.add(symbol);
+            }
+        });
+        if (!unavailable.isEmpty()) throw new PositionQuotesUnavailableException(unavailable);
+        return quotes;
     }
 
     private Map<String, MarketQuote> loadFreshQuotes(String marketCode, java.util.Collection<String> symbols, String currency) {

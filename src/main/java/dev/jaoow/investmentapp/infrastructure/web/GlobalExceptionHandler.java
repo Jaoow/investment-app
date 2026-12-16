@@ -89,6 +89,13 @@ public class GlobalExceptionHandler {
         return error(HttpStatus.BAD_REQUEST, "INVALID_PORTFOLIO_SHARE", "Portfolio share is invalid.", ex.getMessage());
     }
 
+    @ExceptionHandler(PositionQuotesUnavailableException.class)
+    public ResponseEntity<ErrorResponse> handlePositionQuotesUnavailable(PositionQuotesUnavailableException ex) {
+        log.warn("Position quotes unavailable for {}", ex.getTickers());
+        return error(HttpStatus.SERVICE_UNAVAILABLE, "MARKET_DATA_UNAVAILABLE", ex.getMessage(),
+                Map.of("tickers", ex.getTickers()));
+    }
+
     @ExceptionHandler(MarketDataUnavailableException.class)
     public ResponseEntity<ErrorResponse> handleMarketDataUnavailableException(MarketDataUnavailableException ex) {
         log.error("Market data unavailable: {}", ex.getMessage(), ex);
