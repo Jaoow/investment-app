@@ -27,6 +27,18 @@ if command -v wsl >/dev/null 2>&1; then
     if command -v cygpath >/dev/null 2>&1; then
         wsl_dir="$(cygpath -w "$root")"
     fi
+
+    if [[ -z "${POSTGRES_HOST_PORT:-}" ]]; then
+        POSTGRES_HOST_PORT="$(grep -E '^POSTGRES_HOST_PORT=' "$env_file" 2>/dev/null | cut -d= -f2- | tr -d '\r' || true)"
+    fi
+    if [[ -z "${POSTGRES_HOST_PORT:-}" ]]; then
+        POSTGRES_HOST_PORT=5432
+        if wsl ss -H -ltn 2>/dev/null | grep -Eq '[:.]5432[[:space:]]'; then
+            POSTGRES_HOST_PORT=5433
+        fi
+    fi
+    export POSTGRES_HOST_PORT
+    export WSLENV="POSTGRES_HOST_PORT${WSLENV:+:$WSLENV}"
     compose=(wsl --cd "$wsl_dir" env COMPOSE_BAKE=false docker compose --env-file .env.local -f docker-compose.yml)
 else
     compose=(docker compose --env-file "$env_file" -f "$root/docker-compose.yml")
