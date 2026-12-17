@@ -9,14 +9,13 @@ RUN git clone --depth 1 --branch "${COTATRACK_REF}" \
 FROM maven:3.9.9-eclipse-temurin-21 AS builder
 
 COPY --from=cotatrack-source /opt/CotaTrack /opt/CotaTrack
-RUN mvn -B -f /opt/CotaTrack/pom.xml -pl api -am install -DskipTests
+RUN --mount=type=cache,target=/root/.m2 mvn -B -f /opt/CotaTrack/pom.xml -pl api -am install -DskipTests
 
 WORKDIR /app
 COPY pom.xml mvnw ./
 COPY .mvn .mvn
-RUN chmod +x mvnw && ./mvnw -B dependency:go-offline -DskipTests
 COPY src src
-RUN ./mvnw -B package -DskipTests
+RUN --mount=type=cache,target=/root/.m2 sed -i 's/\r$//' mvnw && chmod +x mvnw && ./mvnw -B package -DskipTests
 
 FROM eclipse-temurin:21-jre
 

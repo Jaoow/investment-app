@@ -21,27 +21,53 @@ if ! grep -Eq '^JWT_SECRET_KEY=.+$' "$env_file" ||
     exit 1
 fi
 
-compose=(docker compose --env-file "$env_file" -f "$root/docker-compose.yml")
+if command -v wsl >/dev/null 2>&1; then
+    # Run inside WSL from the project dir so no Windows paths reach docker.
+    wsl_dir="$root"
+    if command -v cygpath >/dev/null 2>&1; then
+        wsl_dir="$(cygpath -w "$root")"
+    fi
+    compose=(wsl --cd "$wsl_dir" env COMPOSE_BAKE=false docker compose --env-file .env.local -f docker-compose.yml)
+else
+    compose=(docker compose --env-file "$env_file" -f "$root/docker-compose.yml")
+fi
 
 case "$action" in
     deploy|redeploy)
-        if ! command -v ip >/dev/null 2>&1; then
-            printf 'The ip command is required to validate the LAN interface address.\n' >&2
+        if command -v ip >/dev/null 2>&1; then
+            if [[ -z "${LAN_IP:-}" ]]; then
+                LAN_IP="$(ip -4 route get 1.1.1.1 2>/dev/null | awk '{for (i=1; i<=NF; i++) if ($i == "src") {print $(i+1); exit}}')"
+            fi
+            valid=0
+            if [[ -n "${LAN_IP:-}" ]] && ip -4 -o address show scope global |
+                awk -v address="$LAN_IP" '{split($4, cidr, "/"); if (cidr[1] == address) found = 1} END {exit !found}'; then
+                valid=1
+            fi
+        elif command -v powershell.exe >/dev/null 2>&1; then
+            # Git Bash on Windows: the LAN address belongs to the Windows host.
+            if [[ -z "${LAN_IP:-}" ]]; then
+                LAN_IP="$(powershell.exe -NoProfile -Command "\$r = Get-NetRoute -DestinationPrefix 0.0.0.0/0 | Sort-Object RouteMetric | Select-Object -First 1; if (\$r) { (Get-NetIPAddress -AddressFamily IPv4 -InterfaceIndex \$r.InterfaceIndex | Select-Object -First 1).IPAddress }" 2>/dev/null | tr -d '\r')"
+            fi
+            valid=0
+            if [[ "${LAN_IP:-}" =~ ^[0-9]+(\.[0-9]+){3}$ ]] &&
+                powershell.exe -NoProfile -Command "if (Get-NetIPAddress -AddressFamily IPv4 -IPAddress '$LAN_IP' -ErrorAction SilentlyContinue) { exit 0 } else { exit 1 }" >/dev/null 2>&1; then
+                valid=1
+            fi
+        else
+            printf 'The ip command (or powershell.exe) is required to validate the LAN interface address.\n' >&2
             exit 1
-        fi
-        if [[ -z "${LAN_IP:-}" ]]; then
-            LAN_IP="$(ip -4 route get 1.1.1.1 2>/dev/null | awk '{for (i=1; i<=NF; i++) if ($i == "src") {print $(i+1); exit}}')"
         fi
         if [[ -z "${LAN_IP:-}" ]]; then
             printf 'Could not detect the LAN IPv4 address. Retry with LAN_IP=<address> %s %s.\n' "$0" "$action" >&2
             exit 1
         fi
-        if ! ip -4 -o address show scope global |
-            awk -v address="$LAN_IP" '{split($4, cidr, "/"); if (cidr[1] == address) found = 1} END {exit !found}'; then
-            printf 'LAN_IP=%s is not assigned to a global IPv4 interface on this computer.\n' "$LAN_IP" >&2
+        if [[ "$valid" -ne 1 ]]; then
+            printf 'LAN_IP=%s is not assigned to an IPv4 interface on this computer.\n' "$LAN_IP" >&2
             exit 1
         fi
         export INVESTIZE_CORS_ALLOWED_ORIGINS="http://${LAN_IP}:3000,http://localhost:3000,http://127.0.0.1:3000"
+        # Forward the variable into WSL.
+        export WSLENV="INVESTIZE_CORS_ALLOWED_ORIGINS${WSLENV:+:$WSLENV}"
         cd "$root"
         "${compose[@]}" up --detach --build --remove-orphans --wait --wait-timeout 300
         printf '\nApp available on this network at: http://%s:3000\n' "$LAN_IP"
