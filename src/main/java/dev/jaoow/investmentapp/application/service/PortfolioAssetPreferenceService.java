@@ -23,6 +23,8 @@ import dev.jaoow.investmentapp.application.util.TickerSymbol;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.web.PagedModel;
+
+import java.math.BigDecimal;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -177,7 +179,8 @@ public class PortfolioAssetPreferenceService {
                 preference.setPortfolio(portfolio);
                 preference.setTickerSymbol(symbol);
             }
-            if (preference.getPriceCeiling() == null && enabled) {
+            if ((preference.getPriceCeiling() == null
+                    || preference.getPriceCeiling().compareTo(BigDecimal.ZERO) <= 0) && enabled) {
                 if (preference.getId() != null) toDelete.add(preference);
                 return;
             }
