@@ -81,6 +81,26 @@ class AssetSettingsIntegrationTests {
     }
 
     @Test
+    void acceptsZeroCeilingButDoesNotEnableTheAsset() throws Exception {
+        register("TEST4", "EQUITIES");
+        ceiling("TEST4", "0");
+
+        mvc.perform(get("/v1/portfolio/{id}/assets/TEST4/ceiling", portfolioId))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.priceCeiling").value(0));
+
+        mvc.perform(put("/v1/portfolio/{id}/contribution-eligibility", portfolioId)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"assets\":{\"TEST4\":true}}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.assets.TEST4").doesNotExist());
+
+        mvc.perform(get("/v1/portfolio/{id}/asset-settings", portfolioId))
+                .andExpect(status().isOk())
+                .andExpect(content().json("[]"));
+    }
+
+    @Test
     void replacingTargetsWorksRepeatedlyAndSettingsShowEffectiveTargetWithoutMarketData() throws Exception {
         register("TEST4", "EQUITIES");
         register("TEST3", "EQUITIES");

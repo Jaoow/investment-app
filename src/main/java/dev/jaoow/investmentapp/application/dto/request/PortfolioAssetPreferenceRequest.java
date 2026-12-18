@@ -10,7 +10,7 @@ import java.math.BigDecimal;
 @Data
 public class PortfolioAssetPreferenceRequest {
     @NotNull
-    @DecimalMin(value = "0.0001", inclusive = true)
+    @DecimalMin(value = "0", inclusive = true)
     @Digits(integer = 15, fraction = 4)
     private BigDecimal priceCeiling;
 }
