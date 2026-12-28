@@ -39,6 +39,27 @@ public class User {
     @UpdateTimestamp
     private Date updatedAt;
 
+    @Column(nullable = false)
+    private boolean onboardingDismissed = true;
+
+    @Column(nullable = false)
+    private boolean onboardingPortfolio;
+
+    @Column(nullable = false)
+    private boolean onboardingInvestments;
+
+    @Column(nullable = false)
+    private boolean onboardingExplorePortfolio;
+
+    @Column(nullable = false)
+    private boolean onboardingGoals;
+
+    @Column(nullable = false)
+    private boolean onboardingContributions;
+
+    @Column(nullable = false)
+    private boolean onboardingSettings;
+
     @ManyToMany(fetch = FetchType.EAGER)
     @JoinTable(
             name = "users_roles",

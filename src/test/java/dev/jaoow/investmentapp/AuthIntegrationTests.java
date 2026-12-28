@@ -12,8 +12,12 @@ import org.springframework.test.web.servlet.MvcResult;
 
 import java.util.UUID;
 import java.util.Map;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -118,6 +122,75 @@ class AuthIntegrationTests {
                         .content("{\"refreshToken\":\"\"}"))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"));
+    }
+
+    @Test
+    void onboardingIsAccountScopedPersistentAndReopenable() throws Exception {
+        String first = registerAndLogin();
+        String second = registerAndLogin();
+        mockMvc.perform(get("/auth/onboarding")).andExpect(status().isUnauthorized());
+        mockMvc.perform(get("/auth/onboarding").header("Authorization", "Bearer " + first))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.dismissed").value(false))
+                .andExpect(jsonPath("$.investments").value(false));
+        mockMvc.perform(put("/auth/onboarding/steps/INVESTMENTS").header("Authorization", "Bearer " + first))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.investments").value(true));
+        mockMvc.perform(put("/auth/onboarding/steps/GOALS").header("Authorization", "Bearer " + first))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.investments").value(true))
+                .andExpect(jsonPath("$.goals").value(true));
+        mockMvc.perform(put("/auth/onboarding/visibility").header("Authorization", "Bearer " + first)
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"dismissed\":true}"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.dismissed").value(true));
+        mockMvc.perform(put("/auth/onboarding/visibility").header("Authorization", "Bearer " + first)
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"dismissed\":false}"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.dismissed").value(false))
+                .andExpect(jsonPath("$.investments").value(true));
+        mockMvc.perform(get("/auth/onboarding").header("Authorization", "Bearer " + second))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.investments").value(false))
+                .andExpect(jsonPath("$.goals").value(false));
+        mockMvc.perform(put("/auth/onboarding/visibility").header("Authorization", "Bearer " + first)
+                        .contentType(MediaType.APPLICATION_JSON).content("{}"))
+                .andExpect(status().isBadRequest());
+        mockMvc.perform(put("/auth/onboarding/steps/UNKNOWN").header("Authorization", "Bearer " + first))
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void simultaneousOnboardingUpdatesPreserveBothSteps() throws Exception {
+        String token = registerAndLogin();
+        CountDownLatch start = new CountDownLatch(1);
+        try (var executor = Executors.newFixedThreadPool(2)) {
+            var first = executor.submit(() -> {
+                start.await();
+                return mockMvc.perform(put("/auth/onboarding/steps/INVESTMENTS")
+                        .header("Authorization", "Bearer " + token)).andReturn().getResponse().getStatus();
+            });
+            var second = executor.submit(() -> {
+                start.await();
+                return mockMvc.perform(put("/auth/onboarding/steps/GOALS")
+                        .header("Authorization", "Bearer " + token)).andReturn().getResponse().getStatus();
+            });
+            start.countDown();
+            org.junit.jupiter.api.Assertions.assertEquals(200, first.get(10, TimeUnit.SECONDS));
+            org.junit.jupiter.api.Assertions.assertEquals(200, second.get(10, TimeUnit.SECONDS));
+        }
+        mockMvc.perform(get("/auth/onboarding").header("Authorization", "Bearer " + token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.investments").value(true))
+                .andExpect(jsonPath("$.goals").value(true));
+    }
+
+    private String registerAndLogin() throws Exception {
+        String email = "onboarding-" + UUID.randomUUID() + "@example.com";
+        mockMvc.perform(post("/auth/register").contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(new Credentials("Investidor", email, "password123"))))
+                .andExpect(status().isOk());
+        MvcResult login = mockMvc.perform(post("/auth/login").contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(new Credentials(null, email, "password123"))))
+                .andExpect(status().isOk()).andReturn();
+        return objectMapper.readTree(login.getResponse().getContentAsString()).get("token").asText();
     }
 
     @Test

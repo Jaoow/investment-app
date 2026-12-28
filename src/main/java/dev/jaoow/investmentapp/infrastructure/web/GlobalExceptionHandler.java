@@ -15,6 +15,7 @@ import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.servlet.resource.NoResourceFoundException;
 import org.springframework.web.method.annotation.HandlerMethodValidationException;
+import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 
 import java.time.Instant;
 import java.util.LinkedHashMap;
@@ -125,12 +126,19 @@ public class GlobalExceptionHandler {
         if (ex.isForReturnValue()) {
             return handleGenericException(ex);
         }
+
         var violations = ex.getAllValidationResults().stream()
                 .flatMap(result -> result.getResolvableErrors().stream())
                 .map(MessageSourceResolvable::getDefaultMessage)
                 .toList();
         return error(HttpStatus.BAD_REQUEST, "VALIDATION_FAILED", "Request validation failed.",
                 Map.of("violations", violations));
+    }
+
+    @ExceptionHandler(MethodArgumentTypeMismatchException.class)
+    public ResponseEntity<ErrorResponse> handleArgumentTypeMismatch(MethodArgumentTypeMismatchException ex) {
+        return error(HttpStatus.BAD_REQUEST, "VALIDATION_FAILED", "Request validation failed.",
+                Map.of("parameter", ex.getName()));
     }
 
     @ExceptionHandler(NoResourceFoundException.class)

@@ -124,6 +124,15 @@ Authentication requests are validated: registration requires a name (3–100 cha
 a valid e-mail and a password of 8–128 characters. Login only enforces the upper bound,
 so accounts created under the previous 6-character rule keep working.
 
+New accounts receive an optional first-steps guide. Authenticated `GET /auth/onboarding`
+returns its account-scoped dismissal and completion state. `PUT /auth/onboarding/steps/{step}`
+marks one of `PORTFOLIO`, `INVESTMENTS`, `EXPLORE_PORTFOLIO`, `GOALS`, `CONTRIBUTIONS`,
+or `SETTINGS` complete (`PORTFOLIO` means the guide was started and `CONTRIBUTIONS` that a
+simulation was calculated); `PUT /auth/onboarding/visibility` accepts
+`{"dismissed": true}` or `{"dismissed": false}`. Updates are idempotent and affect only
+the authenticated account. Existing accounts are initially dismissed by migration V18
+and may open the guide from the frontend settings.
+
 Flyway owns the PostgreSQL schema (`src/main/resources/db/migration`). V1 creates the initial schema for an empty database; V2 adds per-portfolio price ceilings; V3 adds portfolio shares. Hibernate validates the schema at startup. **Do not point this initial migration history at an existing database with tables/data without first reviewing and baselining that database.**
 
 V12 introduces a market catalog and assigns existing portfolios to Brazil (BRL).

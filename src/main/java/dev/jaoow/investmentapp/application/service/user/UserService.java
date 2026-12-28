@@ -18,6 +18,7 @@ import org.springframework.security.core.userdetails.UserDetailsService;
 import org.springframework.security.core.userdetails.UsernameNotFoundException;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.security.Principal;
 import java.util.HashSet;
@@ -67,6 +68,7 @@ public class UserService implements UserDetailsService {
         return modelMapper.map(user, UserResponse.class);
     }
 
+    @Transactional
     public UserResponse register(UserRegisterRequest userRegisterRequest) {
         if (userRepository.existsByEmail(userRegisterRequest.getEmail())) {
             throw new EmailAlreadyInUseException("Email already in use");
@@ -76,6 +78,7 @@ public class UserService implements UserDetailsService {
         user.setName(userRegisterRequest.getName());
         user.setEmail(userRegisterRequest.getEmail());
         user.setPassword(passwordEncoder.encode(userRegisterRequest.getPassword()));
+        user.setOnboardingDismissed(false);
 
         Role role = roleRepository.findByName("ROLE_USER")
                 .orElseThrow(() -> new ResourceNotFoundException("Role not found"));
