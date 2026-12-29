@@ -43,6 +43,7 @@ Os testes usam H2 em modo compatível com PostgreSQL; não precisam de um Postgr
 
 ## Convenções do repositório
 
+- Nunca inclua a linha `Co-authored-by` nas mensagens dos commits que você criar neste repositório.
 - Mantenha cada responsabilidade na camada existente: controllers tratam HTTP, serviços orquestram casos de uso e regras, repositórios acessam dados e adaptadores encapsulam provedores externos. Use injeção por construtor nos componentes Spring.
 - Endpoints que recebem IDs de carteira devem aplicar autorização de proprietário no serviço, normalmente com `@PreAuthorize` e `PortfolioSecurity`. Ao adicionar um fluxo desse tipo, teste tanto o proprietário quanto outro usuário; autenticação por si só não autoriza acesso à carteira.
 - Use `@Transactional` nos limites de escrita e `@Transactional(readOnly = true)` nas consultas, seguindo os serviços existentes. Controllers aplicam `@Valid` aos DTOs de requisição; regras que dependem do estado do domínio permanecem no serviço.
