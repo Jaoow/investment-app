@@ -35,7 +35,8 @@ public class SecurityConfig {
         http.csrf(AbstractHttpConfigurer::disable)
                 .cors(Customizer.withDefaults())
                 .authorizeHttpRequests(auth ->
-                        auth.requestMatchers("/auth/login", "/auth/register", "/auth/refresh", "/auth/logout").permitAll()
+                        auth.requestMatchers("/auth/login", "/auth/register", "/auth/refresh", "/auth/logout", "/auth/email-verification/confirm", "/auth/password-reset/request", "/auth/password-reset/confirm", "/auth/providers").permitAll()
+                            .requestMatchers(HttpMethod.POST, "/auth/external/*/login").permitAll()
                                 .requestMatchers(HttpMethod.POST, "/auth/assign-role").hasRole("ADMIN")
                                 .requestMatchers(PUBLIC_ENDPOINTS).permitAll()
                                 .requestMatchers("/public/portfolio-shares/**").permitAll()

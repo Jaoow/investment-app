@@ -25,6 +25,36 @@ import java.util.Map;
 @RestControllerAdvice
 public class GlobalExceptionHandler {
 
+    @ExceptionHandler(ExternalProviderUnavailableException.class)
+    public ResponseEntity<ErrorResponse> handleExternalProviderUnavailable(ExternalProviderUnavailableException ex) {
+        return error(HttpStatus.SERVICE_UNAVAILABLE, "EXTERNAL_PROVIDER_UNAVAILABLE", "External provider is unavailable.", null);
+    }
+
+    @ExceptionHandler(ExternalIdentityConflictException.class)
+    public ResponseEntity<ErrorResponse> handleExternalIdentityConflict(ExternalIdentityConflictException ex) {
+        return error(HttpStatus.CONFLICT, "EXTERNAL_IDENTITY_CONFLICT", "External identity cannot be linked.", null);
+    }
+
+    @ExceptionHandler(EmailAlreadyInUseException.class)
+    public ResponseEntity<ErrorResponse> handleEmailAlreadyInUse(EmailAlreadyInUseException ex) {
+        return error(HttpStatus.CONFLICT, "EMAIL_ALREADY_IN_USE", "Email already in use.", null);
+    }
+
+    @ExceptionHandler(InvalidVerificationTokenException.class)
+    public ResponseEntity<ErrorResponse> handleInvalidVerificationToken(InvalidVerificationTokenException ex) {
+        return error(HttpStatus.BAD_REQUEST, "INVALID_VERIFICATION_TOKEN", "Invalid or expired verification token.", null);
+    }
+
+    @ExceptionHandler(InvalidPasswordResetTokenException.class)
+    public ResponseEntity<ErrorResponse> handleInvalidPasswordResetToken(InvalidPasswordResetTokenException ex) {
+        return error(HttpStatus.BAD_REQUEST, "INVALID_RESET_TOKEN", "Invalid or expired reset token.", null);
+    }
+
+    @ExceptionHandler(VerificationDeliveryUnavailableException.class)
+    public ResponseEntity<ErrorResponse> handleVerificationDeliveryUnavailable(VerificationDeliveryUnavailableException ex) {
+        return error(HttpStatus.SERVICE_UNAVAILABLE, "VERIFICATION_UNAVAILABLE", "Email verification is unavailable.", null);
+    }
+
     @ExceptionHandler(PositionConflictException.class)
     public ResponseEntity<ErrorResponse> handlePositionConflict(PositionConflictException ex) {
         return error(HttpStatus.CONFLICT, "POSITION_CONFLICT", ex.getMessage(), null);

@@ -10,6 +10,7 @@ import org.springframework.security.authentication.UsernamePasswordAuthenticatio
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.core.userdetails.UserDetails;
+import org.springframework.security.core.userdetails.UsernameNotFoundException;
 import org.springframework.security.web.authentication.WebAuthenticationDetailsSource;
 import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
@@ -53,7 +54,12 @@ public class JwtRequestFilter extends OncePerRequestFilter {
     }
 
     private void processAuthentication(HttpServletRequest request, String jwt, String userEmail) {
-        UserDetails userDetails = userService.loadUserByUsername(userEmail);
+        UserDetails userDetails;
+        try {
+            userDetails = userService.loadUserByUsername(userEmail);
+        } catch (UsernameNotFoundException ex) {
+            return;
+        }
         UUID sessionId = jwtService.extractSessionId(jwt);
 
         if (sessionId != null

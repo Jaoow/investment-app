@@ -69,6 +69,13 @@ public class UserService implements UserDetailsService {
     }
 
     @Transactional
+    public UserResponse updateProfile(Principal principal, String name) {
+        User user = findUserByEmail(principal.getName());
+        user.setName(name);
+        return modelMapper.map(userRepository.save(user), UserResponse.class);
+    }
+
+    @Transactional
     public UserResponse register(UserRegisterRequest userRegisterRequest) {
         if (userRepository.existsByEmail(userRegisterRequest.getEmail())) {
             throw new EmailAlreadyInUseException("Email already in use");

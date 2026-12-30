@@ -1,0 +1,1 @@
+ALTER TABLE email_verification_challenge ADD COLUMN purpose VARCHAR(32) NOT NULL DEFAULT 'VERIFY';

@@ -32,6 +32,10 @@ public class User {
     @Column(nullable = false)
     private String password;
 
+    @Enumerated(EnumType.STRING)
+    @Column(name = "email_verification", nullable = false, length = 32)
+    private EmailVerification emailVerification = EmailVerification.UNVERIFIED;
+
     @CreationTimestamp
     @Column(updatable = false)
     private Date createdAt;
