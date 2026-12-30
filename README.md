@@ -121,8 +121,16 @@ not public internet exposure.
 The compose credentials are for local development only. Do not reuse them in a shared or production environment, and do not commit tokens or JWT keys.
 
 Authentication requests are validated: registration requires a name (3–100 characters),
-a valid e-mail and a password of 8–128 characters. Login only enforces the upper bound,
+a valid e-mail and a password of 8–128 characters and at most 72 UTF-8 bytes. Login only enforces the upper bound,
 so accounts created under the previous 6-character rule keep working.
+
+Authenticated `GET /auth/me` returns the current profile. `PUT /auth/me` accepts
+`{"name":"Investor Name"}` and updates only the authenticated user's name (3–100
+characters); it does not change the email or password.
+
+See [docs/AUTENTICACAO.md](docs/AUTENTICACAO.md) for the current account
+contracts, intentionally unavailable external integrations, migration and
+unresolved security and retention risks.
 
 New accounts receive an optional first-steps guide. Authenticated `GET /auth/onboarding`
 returns its account-scoped dismissal and completion state. `PUT /auth/onboarding/steps/{step}`
